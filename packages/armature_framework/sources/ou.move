@@ -17,6 +17,7 @@ use armature::permissions;
 use armature::proposal::{Self, ExecutionRequest, ProposalConfig};
 use armature::remove_member::RemoveMember;
 use armature::set_board::SetBoard;
+use armature::set_staked_params::SetStakedParams;
 use armature::spawn_ou::SpawnOU;
 use armature::spin_out_subou::SpinOutSubOU;
 use armature::transfer_assets::TransferAssets;
@@ -87,6 +88,18 @@ const EEnableQuorumTooLow: u64 = 26;
 const EUpdateConfigQuorumTooLow: u64 = 27;
 /// The type is one of the core undisableable types (`is_undisableable_type`).
 const EUndisableableType: u64 = 28;
+/// A type that belongs to the other governance model: a roster type (SetBoard,
+/// AddMember, RemoveMember, BatchAddMembers, BatchRemoveMembers) on a staked
+/// OU, or SetStakedParams on a Board OU.
+const EWrongGovernanceType: u64 = 29;
+/// A SubOU created with InitStaked. Staked SubOUs are not supported.
+const EStakedSubOU: u64 = 30;
+/// A staked type-admin or SpawnOU config with quorum below
+/// STAKED_ADMIN_TURNOUT_BPS, threshold below 80%, an execution delay under
+/// 2 days, or early pass on.
+const EStakedAdminFloor: u64 = 31;
+/// A config on a staked OU whose expiry_ms exceeds (MAX_VOTING_EPOCHS - 1) days.
+const EStakedExpiryTooLong: u64 = 32;
 
 // === Constants ===
 
@@ -126,6 +139,22 @@ const WHOLE_BOARD_DEFAULT_APPROVAL_THRESHOLD: u16 = 10_000;
 /// (TYPE_ADMIN, MIGRATE, TREASURY_WITHDRAW, VAULT_BORROW, VAULT_EXTRACT).
 /// Same as the EnableBypassType floor.
 const HIGH_PERMISSION_MIN_THRESHOLD: u16 = 8_000;
+
+/// Least quorum for the type-admin types and SpawnOU on a staked OU. YES from
+/// 80% of all stake would be unreachable once more than 20% sits idle, so a
+/// staked OU instead requires turnout of 40% and 80% YES of votes cast.
+const STAKED_ADMIN_TURNOUT_BPS: u16 = 4_000;
+/// Least approval threshold for the type-admin types and SpawnOU on a staked OU.
+const STAKED_ADMIN_MIN_THRESHOLD: u16 = 8_000;
+/// Least execution delay for the type-admin types and SpawnOU on a staked OU.
+const STAKED_ADMIN_MIN_EXECUTION_DELAY_MS: u64 = 172_800_000; // 2 days
+/// Most expiry_ms on a staked OU: (MAX_VOTING_EPOCHS - 1) days, so the epoch
+/// limit on votes does not cut a voting period short with ~1-day epochs.
+const STAKED_MAX_EXPIRY_MS: u64 = 1_123_200_000; // 13 days
+/// Staked defaults for all other types (see the design's Decisions table).
+const STAKED_DEFAULT_QUORUM: u16 = 1_000;
+const STAKED_DEFAULT_APPROVAL_THRESHOLD: u16 = 5_000;
+const STAKED_DEFAULT_EXECUTION_DELAY_MS: u64 = 86_400_000; // 1 day
 
 // === Enums ===
 
@@ -247,6 +276,27 @@ public struct OUBoardInitialized has copy, drop {
     initial_members: vector<address>,
 }
 
+/// Emitted immediately after OUCreated for a staked OU, in place of
+/// OUBoardInitialized.
+public struct OUStakedInitialized has copy, drop {
+    ou_id: ID,
+    coin: TypeName,
+    scope: ID,
+    min_quorum: u64,
+    min_vote_power: u64,
+    min_propose_bps: u16,
+    executors: vector<address>,
+}
+
+/// Emitted when SetStakedParams replaces a staked OU's parameters.
+public struct StakedParamsUpdated has copy, drop {
+    ou_id: ID,
+    min_quorum: u64,
+    min_vote_power: u64,
+    min_propose_bps: u16,
+    executors: vector<address>,
+}
+
 /// Emitted whenever a proposal-type slot is added to an OU: at construction
 /// for the default types, and on every EnableProposalType / EnableBypassType /
 /// spin-out enable afterwards. `type_name` is the canonical Move type.
@@ -310,6 +360,21 @@ public(package) fun create_with_floor(
     parent_floor: u64,
     ctx: &mut TxContext,
 ): ID {
+    create_with_floor_scoped(gov_init, name, metadata_uri, parent_floor, option::none(), ctx)
+}
+
+/// `create_with_floor` for a SpawnOU successor. `inherited_scope` is the
+/// staked predecessor's scope when the successor is staked with the same coin
+/// (the SpawnOU handler decides); none gives a staked OU its own ID as scope.
+/// The only path that can give an OU an existing scope.
+public(package) fun create_with_floor_scoped(
+    gov_init: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    parent_floor: u64,
+    inherited_scope: Option<ID>,
+    ctx: &mut TxContext,
+): ID {
     let (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap) = build(
         gov_init,
         name,
@@ -317,6 +382,7 @@ public(package) fun create_with_floor(
         false,
         vector[],
         parent_floor,
+        inherited_scope,
         ctx,
     );
     let ou_id = object::id(&ou);
@@ -367,6 +433,7 @@ public(package) fun create_returning_vault_configured(
         false,
         config_overrides,
         parent_floor,
+        option::none(),
         ctx,
     );
     let ou_id = object::id(&ou);
@@ -400,6 +467,7 @@ public(package) fun create_subou_returning_vault_configured(
         true,
         config_overrides,
         parent_floor,
+        option::none(),
         ctx,
     );
 
@@ -488,6 +556,7 @@ public(package) fun create_subou_configured_with_floor(
         true,
         config_overrides,
         parent_floor,
+        option::none(),
         ctx,
     );
 
@@ -613,9 +682,13 @@ public fun entries(self: &OU): &vector<ID> { &self.entries }
 
 /// Returns true if addr is a current board member (encryption grantee).
 /// Former members are not: their roster entry is kept, but closed.
+/// Always false on a staked OU: encrypted entries are not available there.
 public fun is_governance_member(self: &OU, addr: address): bool {
     self.governance.is_board_member(addr)
 }
+
+/// True if this OU is governed by stake.
+public fun is_staked(self: &OU): bool { self.governance.is_staked() }
 
 /// Increment the encryption epoch and emit EncryptionEpochRotated.
 /// Called by set_board_governance (on member removal) and by
@@ -767,6 +840,7 @@ public fun is_framework_type(name: &TypeName): bool {
         || n == type_name_of<SpinOutSubOU>()
         || n == type_name_of<CreateSubOU>()
         || n == type_name_of<TransferAssets>()
+        || n == type_name_of<SetStakedParams>()
 }
 
 /// The fixed permission bits of a framework type: exactly what its handler
@@ -778,7 +852,8 @@ public fun is_framework_type(name: &TypeName): bool {
 /// - SetBoard: BOARD_SET (applies an add/remove diff).
 /// - AddMember, BatchAddMembers: BOARD_ADD. RemoveMember, BatchRemoveMembers: BOARD_REMOVE.
 /// - UpdateMetadata: METADATA (charter::update_metadata).
-/// - EnableProposalType, DisableProposalType, UpdateProposalConfig: TYPE_ADMIN.
+/// - EnableProposalType, DisableProposalType, UpdateProposalConfig,
+/// SetStakedParams: TYPE_ADMIN.
 /// - EnableBypassType: TYPE_ADMIN + VAULT_STORE (stores the new ExternalExecutionCap).
 /// - DisableBypassType: TYPE_ADMIN + VAULT_EXTRACT (extracts the cap to destroy it).
 /// - TransferFreezeAdmin (unfreeze_all), UnfreezeProposalType, UpdateFreezeConfig,
@@ -804,6 +879,7 @@ public fun framework_permissions(name: &TypeName): u64 {
         n == type_name_of<EnableProposalType>()
             || n == type_name_of<DisableProposalType>()
             || n == type_name_of<UpdateProposalConfig>()
+            || n == type_name_of<SetStakedParams>()
     ) {
         permissions::type_admin()
     } else if (n == type_name_of<EnableBypassType>()) {
@@ -874,10 +950,18 @@ fun with_fixed_permissions(name: &TypeName, config: ProposalConfig): ProposalCon
 /// rewrite any enabled type's quorum and threshold, e.g. make a
 /// treasury-withdrawing type single-vote, which is a grant of power as real as
 /// enabling a type.
-fun assert_config_floors(name: &TypeName, config: &ProposalConfig) {
+///
+/// On a staked OU (`is_staked`) the three whole-board rules are replaced by the
+/// staked type-admin rule (`assert_staked_floors`), and every config's
+/// expiry_ms is capped (EStakedExpiryTooLong).
+fun assert_config_floors(name: &TypeName, config: &ProposalConfig, is_staked: bool) {
     let threshold = config.approval_threshold();
     assert!(threshold >= min_approval_threshold_for_type(name), EThresholdBelowMinimum);
     assert!(threshold >= permission_floor(config.permissions()), EThresholdBelowMinimum);
+    if (is_staked) {
+        assert_staked_floors(name, config);
+        return
+    };
     if (*name == type_name_of<EnableBypassType>()) {
         assert!(
             (config.quorum() as u64) * (threshold as u64)
@@ -900,6 +984,61 @@ fun assert_config_floors(name: &TypeName, config: &ProposalConfig) {
         );
     };
 }
+
+/// The staked rules: expiry_ms at most STAKED_MAX_EXPIRY_MS for every type,
+/// and for the type-admin types and SpawnOU (`is_staked_admin_type`) quorum at
+/// least STAKED_ADMIN_TURNOUT_BPS, threshold at least 80%, an execution delay
+/// of at least 2 days and no early pass. A constant, so no vote can lower it.
+/// Passing such a config implies YES of at least 80% x 40% = 32% of total
+/// stake, which `external_execution` re-checks for EnableBypassType.
+fun assert_staked_floors(name: &TypeName, config: &ProposalConfig) {
+    assert!(config.expiry_ms() <= STAKED_MAX_EXPIRY_MS, EStakedExpiryTooLong);
+    if (is_staked_admin_type(name)) {
+        assert!(
+            config.quorum() >= STAKED_ADMIN_TURNOUT_BPS
+                && config.approval_threshold() >= STAKED_ADMIN_MIN_THRESHOLD
+                && config.execution_delay_ms() >= STAKED_ADMIN_MIN_EXECUTION_DELAY_MS
+                && !config.early_pass(),
+            EStakedAdminFloor,
+        );
+    };
+}
+
+/// The types the staked type-admin rule covers: EnableProposalType,
+/// EnableBypassType, UpdateProposalConfig, SetStakedParams and SpawnOU.
+public fun is_staked_admin_type(name: &TypeName): bool {
+    let n = *name;
+    n == type_name_of<EnableProposalType>()
+        || n == type_name_of<EnableBypassType>()
+        || n == type_name_of<UpdateProposalConfig>()
+        || n == type_name_of<SetStakedParams>()
+        || n == type_name_of<SpawnOU>()
+}
+
+/// Board roster types: never enabled on a staked OU.
+public fun is_roster_type(name: &TypeName): bool {
+    let n = *name;
+    n == type_name_of<SetBoard>()
+        || n == type_name_of<AddMember>()
+        || n == type_name_of<RemoveMember>()
+        || n == type_name_of<BatchAddMembers>()
+        || n == type_name_of<BatchRemoveMembers>()
+}
+
+/// Abort EWrongGovernanceType if `name` belongs to the other governance model.
+fun assert_type_fits_governance(name: &TypeName, is_staked: bool) {
+    if (is_staked) {
+        assert!(!is_roster_type(name), EWrongGovernanceType);
+    } else {
+        assert!(*name != type_name_of<SetStakedParams>(), EWrongGovernanceType);
+    };
+}
+
+public fun staked_admin_turnout_bps(): u16 { STAKED_ADMIN_TURNOUT_BPS }
+
+public fun staked_max_expiry_ms(): u64 { STAKED_MAX_EXPIRY_MS }
+
+public fun staked_admin_min_execution_delay_ms(): u64 { STAKED_ADMIN_MIN_EXECUTION_DELAY_MS }
 
 /// Abort unless a request of type `P` may change a type's grant from
 /// (`old`, `old_scope`) to (`new`, `new_scope`): its permission bits and its
@@ -1076,8 +1215,10 @@ public fun enable_proposal_type<NewType, P>(
         self.controller_cap_id.is_none() || !is_subou_blocked_type(&name),
         EBlockedProposalType,
     );
+    let is_staked = self.governance.is_staked();
+    assert_type_fits_governance(&name, is_staked);
     let config = with_fixed_permissions(&name, config);
-    assert_config_floors(&name, &config);
+    assert_config_floors(&name, &config, is_staked);
     assert_may_change_permissions(0, config.permissions(), &vector[], &config.borrow_scope(), req);
     let ou_id = self.id();
     add_slot(&mut self.id, ou_id, new_type_init<NewType>(display_key, config));
@@ -1122,7 +1263,7 @@ public fun update_proposal_config<P>(
                 && new_config.borrow_scope() == framework_borrow_scope(&name)),
         EFixedPermissions,
     );
-    assert_config_floors(&name, &new_config);
+    assert_config_floors(&name, &new_config, self.governance.is_staked());
     let old = self.slot(&name).config;
     assert_may_change_permissions(
         old.permissions(),
@@ -1139,6 +1280,30 @@ public fun update_proposal_config<P>(
         type_name: name.into_string(),
         display_key: entry.display_key,
         config: new_config,
+    });
+}
+
+/// Replace a staked OU's minimum quorum, minimum vote power, minimum propose
+/// share and executors (SetStakedParams). Aborts on a Board OU and on the
+/// checks of `governance::init_staked`. Requires TYPE_ADMIN (`assert_permitted`).
+public fun set_staked_params<P>(
+    self: &mut OU,
+    min_quorum: u64,
+    min_vote_power: u64,
+    min_propose_bps: u16,
+    executors: vector<address>,
+    req: &ExecutionRequest<P>,
+) {
+    self.check_version_mut();
+    req.check_request_version();
+    self.assert_permitted(permissions::type_admin(), req);
+    self.governance.set_staked_params(min_quorum, min_vote_power, min_propose_bps, executors);
+    event::emit(StakedParamsUpdated {
+        ou_id: self.id(),
+        min_quorum,
+        min_vote_power,
+        min_propose_bps,
+        executors,
     });
 }
 
@@ -1267,6 +1432,8 @@ public fun min_approval_threshold_for_type(name: &TypeName): u16 {
         UPDATE_PROPOSAL_CONFIG_MIN_THRESHOLD
     } else if (n == type_name_of<EnableBypassType>()) {
         ENABLE_BYPASS_TYPE_MIN_THRESHOLD
+    } else if (n == type_name_of<SetStakedParams>()) {
+        STAKED_ADMIN_MIN_THRESHOLD
     } else {
         0u16
     }
@@ -1284,6 +1451,7 @@ fun build(
     is_subou: bool,
     overrides: vector<ProposalTypeInit>,
     parent_floor: u64,
+    inherited_scope: Option<ID>,
     ctx: &mut TxContext,
 ): (
     OU,
@@ -1296,14 +1464,20 @@ fun build(
     assert!(name.length() > 0, EInvalidName);
 
     let creator = ctx.sender();
-
-    // Build governance config from init payload (Board only for now)
-    let governance = governance::new_board(gov_init, ctx);
-    let initial_members = gov_init.init_members();
+    let is_staked = gov_init.init_is_staked();
+    assert!(!is_staked || !is_subou, EStakedSubOU);
 
     // Create a placeholder OU ID so companion objects can reference it
     let ou_uid = object::new(ctx);
     let ou_id = ou_uid.to_inner();
+
+    // Build governance config from init payload. A staked OU's scope is its
+    // own ID unless the SpawnOU handler passed its predecessor's.
+    let governance = if (is_staked) {
+        governance::new_staked(gov_init, inherited_scope.destroy_with_default(ou_id))
+    } else {
+        governance::new_board(gov_init, ctx)
+    };
     let min_version = version::floor_for_new(parent_floor);
 
     // Create companion objects
@@ -1345,16 +1519,28 @@ fun build(
         emergency_freeze_id,
         creator,
     });
-    event::emit(OUBoardInitialized { ou_id, initial_members });
+    if (is_staked) {
+        event::emit(OUStakedInitialized {
+            ou_id,
+            coin: ou.governance.staked_coin(),
+            scope: ou.governance.staked_scope(),
+            min_quorum: ou.governance.min_quorum(),
+            min_vote_power: ou.governance.min_vote_power(),
+            min_propose_bps: ou.governance.min_propose_bps(),
+            executors: ou.governance.executors(),
+        });
+    } else {
+        event::emit(OUBoardInitialized { ou_id, initial_members: gov_init.init_members() });
+    };
 
     // Seed the registry: defaults first, then construction-time overrides.
-    let defaults = default_type_inits(is_subou);
+    let defaults = if (is_staked) default_type_inits_staked() else default_type_inits(is_subou);
     let mut i = 0;
     while (i < defaults.length()) {
         add_slot(&mut ou.id, ou_id, defaults[i]);
         i = i + 1;
     };
-    apply_type_overrides(&mut ou.id, ou_id, overrides, is_subou);
+    apply_type_overrides(&mut ou.id, ou_id, overrides, is_subou, is_staked);
 
     (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap)
 }
@@ -1381,6 +1567,67 @@ fun default_type_inits(is_subou: bool): vector<ProposalTypeInit> {
     v.push_back(default_init<UnfreezeProposalType>(b"UnfreezeProposalType"));
     v.push_back(default_init<CompositePayload>(b"Composite"));
     v
+}
+
+/// Default slots of a staked OU: the Board defaults without the roster types,
+/// plus SetStakedParams. SpawnOU and TransferAssets are not seeded: a migration
+/// starts with type-admin votes enabling TransferAssets, then SpawnOU.
+fun default_type_inits_staked(): vector<ProposalTypeInit> {
+    vector[
+        default_init_staked<UpdateMetadata>(b"CharterUpdate"),
+        default_init_staked<EnableProposalType>(b"EnableProposalType"),
+        default_init_staked<EnableBypassType>(b"EnableBypassType"),
+        default_init_staked<DisableBypassType>(b"DisableBypassType"),
+        default_init_staked<DisableProposalType>(b"DisableProposalType"),
+        default_init_staked<UpdateProposalConfig>(b"UpdateProposalConfig"),
+        default_init_staked<SetStakedParams>(b"SetStakedParams"),
+        default_init_staked<TransferFreezeAdmin>(b"TransferFreezeAdmin"),
+        default_init_staked<UnfreezeProposalType>(b"UnfreezeProposalType"),
+        default_init_staked<CompositePayload>(b"Composite"),
+    ]
+}
+
+fun default_init_staked<T>(display_key: vector<u8>): ProposalTypeInit {
+    let name = type_name_of<T>();
+    ProposalTypeInit {
+        type_name: name,
+        display_key: display_key.to_ascii_string(),
+        config: config_for_type_staked(&name),
+    }
+}
+
+/// Staked default config for a type. Type-admin types and SpawnOU: quorum
+/// STAKED_ADMIN_TURNOUT_BPS, threshold 80%, 2-day execution delay, 7-day
+/// voting. All other types: quorum 10%, threshold 50% (raised to the type's
+/// own floor and the floor of its bits, so 80% for a high-impact bit), 7-day
+/// voting, 1-day execution delay. Early pass is off everywhere; composability
+/// matches the Board defaults.
+public fun config_for_type_staked(name: &TypeName): ProposalConfig {
+    let bits = framework_permissions(name);
+    let (quorum, approval_threshold, delay) = if (is_staked_admin_type(name)) {
+        (STAKED_ADMIN_TURNOUT_BPS, STAKED_ADMIN_MIN_THRESHOLD, STAKED_ADMIN_MIN_EXECUTION_DELAY_MS)
+    } else {
+        (
+            STAKED_DEFAULT_QUORUM,
+            STAKED_DEFAULT_APPROVAL_THRESHOLD
+                .max(min_approval_threshold_for_type(name))
+                .max(permission_floor(bits)),
+            STAKED_DEFAULT_EXECUTION_DELAY_MS,
+        )
+    };
+    let n = *name;
+    let composable = n == type_name_of<UpdateMetadata>() || n == type_name_of<EnableProposalType>();
+    proposal::new_config(
+        quorum,
+        approval_threshold,
+        DEFAULT_PROPOSE_THRESHOLD,
+        DEFAULT_EXPIRY_MS,
+        delay,
+        DEFAULT_COOLDOWN_MS,
+    )
+        .with_composable_allowed(composable)
+        .with_permissions(bits)
+        .with_borrow_scope(framework_borrow_scope(name))
 }
 
 fun default_init<T>(display_key: vector<u8>): ProposalTypeInit {
@@ -1453,6 +1700,7 @@ fun apply_type_overrides(
     ou_id: ID,
     overrides: vector<ProposalTypeInit>,
     check_subou_blocked: bool,
+    is_staked: bool,
 ) {
     let mut i = 0;
     while (i < overrides.length()) {
@@ -1461,6 +1709,7 @@ fun apply_type_overrides(
             !check_subou_blocked || !is_subou_blocked_type(&init.type_name),
             EBlockedProposalType,
         );
+        assert_type_fits_governance(&init.type_name, is_staked);
         if (df::exists(id, TypeSlot { name: init.type_name })) {
             let entry: &mut ProposalType = df::borrow_mut(id, TypeSlot { name: init.type_name });
             assert!(entry.display_key == init.display_key, EDisplayKeyMismatch);
@@ -1472,7 +1721,7 @@ fun apply_type_overrides(
                 .with_composable_allowed(composable)
                 .with_permissions(permissions)
                 .with_borrow_scope(borrow_scope);
-            assert_config_floors(&init.type_name, &config);
+            assert_config_floors(&init.type_name, &config, is_staked);
             entry.config = config;
             event::emit(TypeSlotConfigUpdated {
                 ou_id,
@@ -1486,7 +1735,7 @@ fun apply_type_overrides(
                 display_key: init.display_key,
                 config: with_fixed_permissions(&init.type_name, init.config),
             };
-            assert_config_floors(&init.type_name, &init.config);
+            assert_config_floors(&init.type_name, &init.config, is_staked);
             add_slot(id, ou_id, init);
         };
         i = i + 1;

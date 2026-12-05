@@ -38,6 +38,8 @@ const ENABLE_APPROVAL_FLOOR_BPS: u64 = 8_000;
 
 /// Submit a new proposal for board governance.
 /// Validates: OU is active, type `P` is enabled, proposer is a board member.
+/// Every Board entry point aborts `governance::ENotBoardGovernance` on a
+/// staked OU; staked OUs use `staked_voting`.
 /// The proposal type is identified by `P` itself: its slot on the OU supplies
 /// the ProposalConfig and the display key recorded on the proposal, so a
 /// payload of one type can never be submitted under another type's config.
@@ -91,6 +93,7 @@ public fun vote<P: store>(
 ) {
     proposal.check_proposal_version_mut();
     ou.check_version();
+    ou.governance().assert_board();
     assert!(proposal.ou_id() == ou.id(), EOUIdMismatch);
     proposal.record_vote(ou.governance(), approve, clock, ctx);
 }
@@ -263,6 +266,7 @@ fun ticket_from_vote_core<P: store>(
     readonly: bool,
     ctx: &TxContext,
 ): ExecutionTicket<P> {
+    ou.governance().assert_board();
     let name = type_name::with_defining_ids<P>();
     let is_active = ou.status().is_active();
     let is_migration_ok = ou.status().is_migrating()

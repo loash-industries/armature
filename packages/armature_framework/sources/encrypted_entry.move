@@ -62,6 +62,7 @@ public struct EntryRemoved has copy, drop {
 public fun publish_entry(ou: &mut OU, location: String, description: String, ctx: &mut TxContext) {
     ou.check_version_mut();
     assert!(ou.status().is_active(), EOUNotActive);
+    ou.governance().assert_board();
     assert!(ou.is_governance_member(ctx.sender()), ENotMember);
     assert!(ou.entries().length() < MAX_ENTRIES, EEntriesCapReached);
 
@@ -100,6 +101,7 @@ public fun update_entry(
 ) {
     ou.check_version();
     entry.check_version_mut();
+    ou.governance().assert_board();
     assert!(ou.is_governance_member(ctx.sender()), ENotMember);
     assert!(entry.ou_id == ou.id(), EOuMismatch);
     assert!(entry.encrypt_epoch != ou.encrypt_epoch(), EEntryNotStale);
@@ -120,6 +122,7 @@ public fun update_entry(
 public fun edit_entry(ou: &OU, entry: &mut EncryptedEntry, new_location: String, ctx: &TxContext) {
     ou.check_version();
     entry.check_version_mut();
+    ou.governance().assert_board();
     assert!(ou.is_governance_member(ctx.sender()), ENotMember);
     assert!(entry.ou_id == ou.id(), EOuMismatch);
 
@@ -140,6 +143,7 @@ public fun edit_entry(ou: &OU, entry: &mut EncryptedEntry, new_location: String,
 public fun rotate_encryption_epoch(ou: &mut OU, ctx: &TxContext) {
     ou.check_version_mut();
     assert!(ou.status().is_active(), EOUNotActive);
+    ou.governance().assert_board();
     assert!(ou.is_governance_member(ctx.sender()), ENotMember);
 
     ou.increment_encrypt_epoch();
@@ -151,6 +155,7 @@ public fun rotate_encryption_epoch(ou: &mut OU, ctx: &TxContext) {
 public fun remove_entry(ou: &mut OU, entry: EncryptedEntry, ctx: &TxContext) {
     ou.check_version_mut();
     entry.check_version();
+    ou.governance().assert_board();
     assert!(ou.is_governance_member(ctx.sender()), ENotMember);
     assert!(entry.ou_id == ou.id(), EOuMismatch);
 
@@ -185,6 +190,7 @@ entry fun seal_approve(id: vector<u8>, ou: &OU, ctx: &TxContext) {
         assert!(id[i] == ou_id_bytes[i], EOuMismatch);
         i = i + 1;
     };
+    ou.governance().assert_board();
     assert!(ou.is_governance_member(ctx.sender()), ENotMember);
 }
 

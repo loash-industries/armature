@@ -68,6 +68,11 @@ const EBypassForbiddenBits: u64 = 15;
 /// floor, so a proposal that passes its vote always clears this check.
 const ENABLE_BYPASS_APPROVAL_FLOOR_BPS: u64 = 8_000;
 
+/// The EnableBypassType execution floor on a staked OU: 80% YES of votes cast
+/// at 40% turnout (`ou::staked_admin_turnout_bps`) implies YES of at least 32%
+/// of total stake, which `ou` holds every staked EnableBypassType config to.
+const STAKED_ENABLE_BYPASS_APPROVAL_FLOOR_BPS: u64 = 3_200;
+
 // Self-bootstrap forbidden types — see `assert_not_bypass_forbidden` below.
 
 // === Public Functions ===
@@ -238,7 +243,12 @@ public fun execute_enable_bypass_type<NewType: store>(
     assert!(vault.ou_id() == ou.id(), EVaultOUMismatch);
 
     assert_not_bypass_forbidden<NewType>();
-    assert_approval_floor_ticket(&ticket, ENABLE_BYPASS_APPROVAL_FLOOR_BPS);
+    let floor = if (ou.is_staked()) {
+        STAKED_ENABLE_BYPASS_APPROVAL_FLOOR_BPS
+    } else {
+        ENABLE_BYPASS_APPROVAL_FLOOR_BPS
+    };
+    assert_approval_floor_ticket(&ticket, floor);
 
     let payload = ticket.ticket_payload();
     let new_type = type_name::with_defining_ids<NewType>();
