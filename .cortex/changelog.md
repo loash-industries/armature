@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05 — staked governance: armature_staking and staked_voting
+
+New package `armature_staking` (module `staking`): `Stake<T>` (owned, `key` only), `Delegate<T>` and `TotalStake<T>` per coin per opaque scope, both derived from the shared `StakingRegistry` with `sui::derived_object` (one total per coin and scope, one delegate per address per coin and scope), and `DelegateCap` (`key` only, cannot be transferred). `power_at` / `total_at` return the lowest end-of-epoch value over the 3 epochs before a snapshot (`MIN_STAKE_EPOCHS = 3`; reads abort for future snapshots and ones older than `MAX_VOTING_EPOCHS = 14`); histories are pruned to at most 19 entries. `unstake` is instant, subtracts with saturation and has no version gate. No function deletes a `Delegate` or `TotalStake`. Depends on nothing in Armature; to be audited, published first and made immutable. `armature_staking` 21/21.
+
 ## 2026-11-22 — version-gating fixes from the PR #184 security audit (ARMATURE-47)
 
 The gate now works both ways. Hot potatoes are stamped with `version::raised(...)` of every floor checked at mint (`proposal::execute/execute_single_vote/privileged_execute/new_ticket_composite/new_execution_request`, `CapLoan`, and the `Pipeline` and step tickets, which now include the OU's floor). Consumers call the new `version::assert_stamp_supported`, which also rejects a stamp below `MIN_SUPPORTED` (`EMintedByRetiredVersion`, code 1), so current code no longer spends authority minted by a retired release. Proposals start at `floor_for_new`. Unsealed composite frames are never raised: `add_step*`, `submit_composite` and `enforce_version` refuse one below `MIN_SUPPORTED`. `encrypted_entry::seal_approve` checks the OU's floor. `ou::create_subou` and `create_subou_configured` are now `public(package)` (`create_subou_for_testing` for other packages' tests). `version::raised` asserts `MIN_SUPPORTED <= VERSION` (`EInvalidVersionConfig`, code 2). A SpawnOU successor takes the higher of the OU's and the ticket's floors. `scripts/check_version_gates.py` also scans `entry` functions and gates `seal_approve`. 22 new tests (`version_stamp_tests`, `seal_approve_retired`). `docs/version-gating.md` explains the two-way check, the frame rule and the interim UpgradeCap custody rule (ARMATURE-48 tracks moving `ProposeUpgrade` into the framework). `armature_framework` 583/583.
@@ -23,11 +27,3 @@ New `armature::version` module (`VERSION`, `MIN_SUPPORTED`, `EVersionRetired`, `
 ## 2026-11-06 — actions pinned by SHA, GH_AUTH_TOKEN retired (DEVOPS-30, DEVOPS-22)
 
 Every `uses:` in `.github/` is pinned to a full commit SHA with the version in a comment; the shared `workflows` calls point at v0.7.0 (`511ec50`), and `deploy.yml` stays on the `@v0.7.0` tag because the `github-deploy-*` role trusts only that tag. The cortex-ingest call no longer passes `GH_AUTH_TOKEN`, and checkouts in build and test jobs use `persist-credentials: false`.
-
-## 2026-10-28 — re-pin armature_world_bridge to cycle-7 world and republish to testnet_stillness
-
-- Re-pinned `armature_world_bridge`'s `world` dependency from world-contracts `32300a2` (cycle-6 stillness world `0x8b8a46ed…`) to `d33ff23` (cycle-7 stillness world `0x7be18d62…`), matching the pin already used by `armature_vault` and `warehouse_receipts`, and fresh-published to `testnet_stillness` at `0xc828b10fdabb0e7ae38e3d8c46942d5ab087f663a1b051c68e77aa6c0dbbc928` (tx `3ch8FKvrXg7L3xAKfemZbMujxJS2eAUCrSSiaDx1hRaf`, UpgradeCap `0x8eed2832b73c51f70e48ae92dd75ef7c6323a1bb941be2fa506f4fadd4b19509`, sui 1.74.1). Supersedes the earlier same-day publish at `0xd00fbd11…`, which linked the cycle-6 world and could therefore not autojoin cycle-7 Characters. No source changes; the world's character API is unchanged between the two revisions.
-
-## 2026-10-28 — publish armature_world_bridge to testnet_stillness
-
-- Published `armature_world_bridge` to Sui testnet under the `testnet_stillness` env at `0xd00fbd1136ebae2f58677adffbca0532a5be564226b706b8e0dc4e197470cebe` (tx `FkVJFFBYc5xty4GiYVSTLcGPQeUmEXwMD2x2rS6XWcwp`, UpgradeCap `0x4d8bdcc5b4926bb80c86fdb514036c017169795f6d6f741288353369e406b8a9`, sui 1.74.1). Added the generated `Published.toml` record for the package. No source changes.
