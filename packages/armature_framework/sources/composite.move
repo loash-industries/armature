@@ -179,8 +179,8 @@ public fun add_step<P: store>(frame: &mut CompositeFrame, ou: &OU, payload: P) {
 }
 
 /// add_step for an EnableProposalType step. Aborts with EGrantInComposite if
-/// the new type's config holds any permission bits or a borrow scope: grant
-/// them with a standalone vote instead.
+/// the new type's config holds any permission bits, a borrow scope or borrow
+/// IDs: grant them with a standalone vote instead.
 public fun add_enable_proposal_type_step(
     frame: &mut CompositeFrame,
     ou: &OU,
@@ -190,13 +190,20 @@ public fun add_enable_proposal_type_step(
     ou.check_version();
     assert!(payload.config().permissions() == 0, EGrantInComposite);
     assert!(payload.config().borrow_scope().is_empty(), EGrantInComposite);
+    assert!(payload.config().borrow_ids().is_empty(), EGrantInComposite);
     add_step_unchecked(frame, ou, payload);
 }
 
 /// add_step for an UpdateProposalConfig step. Aborts with EGrantInComposite if
-/// the payload would change the target type's permission bits or borrow
-/// scope, and with ETargetNotEnabled if it sets either for a display key no
-/// type carries. A step that leaves both alone composes as before.
+/// the payload would change the target type's permission bits, borrow scope
+/// or borrow IDs, and with ETargetNotEnabled if it sets any of them for a
+/// display key no type carries. Borrow IDs compare as a set, in any order.
+/// A step that leaves all three alone composes as before.
+///
+/// The step is stored without its grant fields (`without_grant`), so when it
+/// executes it leaves the target's grant as it is then. Storing an equal
+/// value would write it back at execution and undo any grant a standalone
+/// vote made between building the frame and executing it.
 public fun add_update_proposal_config_step(
     frame: &mut CompositeFrame,
     ou: &OU,
@@ -206,18 +213,20 @@ public fun add_update_proposal_config_step(
     ou.check_version();
     let bits = payload.permissions();
     let scope = payload.borrow_scope();
-    if (bits.is_some() || scope.is_some()) {
+    let ids = payload.borrow_ids();
+    if (bits.is_some() || scope.is_some() || ids.is_some()) {
         let target = ou.type_for_display_key(&payload.target_type_key());
         assert!(target.is_some(), ETargetNotEnabled);
         let current = ou.type_config_by_name(target.borrow());
-        if (bits.is_some()) {
-            assert!(bits.destroy_some() == current.permissions(), EGrantInComposite);
-        };
-        if (scope.is_some()) {
-            assert!(scope.destroy_some() == current.borrow_scope(), EGrantInComposite);
-        };
+        assert!(
+            (bits.is_none() || bits.destroy_some() == current.permissions())
+                && (scope.is_none() || scope.destroy_some() == current.borrow_scope())
+                && (ids.is_none()
+                    || proposal::same_borrow_ids(&ids.destroy_some(), &current.borrow_ids())),
+            EGrantInComposite,
+        );
     };
-    add_step_unchecked(frame, ou, payload);
+    add_step_unchecked(frame, ou, payload.without_grant());
 }
 
 #[allow(lint(share_owned))]
@@ -249,22 +258,63 @@ fun add_step_unchecked<P: store>(frame: &mut CompositeFrame, ou: &OU, payload: P
 #[allow(lint(share_owned, custom_state_change))]
 public fun submit_composite(
     ou: &OU,
-    mut frame: CompositeFrame,
+    frame: CompositeFrame,
     metadata_ipfs: Option<String>,
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
     ou.check_version();
     frame.check_frame_build_version();
-    assert!(frame.ou_id == ou.id(), EOUIdMismatch);
-    assert!(ou.status().is_active(), EOUNotActive);
-    assert!(!frame.step_type_keys.is_empty(), EEmptyFrame);
-
-    assert!(ou.is_type_enabled<CompositePayload>(), ENotComposable);
+    check_submittable(ou, &frame);
 
     let proposer = ctx.sender();
     ou.governance().assert_board_member(proposer);
 
+    let (payload, effective, floor, frame_id, step_count) = seal_and_share(ou, frame);
+
+    proposal::create<CompositePayload>(
+        ou.id(),
+        ou.type_display_key<CompositePayload>(),
+        proposer,
+        metadata_ipfs,
+        payload,
+        effective,
+        ou.governance(),
+        true,
+        floor,
+        clock,
+        ctx,
+    );
+
+    // proposal::create emits ProposalCreated (type_key="Composite") with the
+    // proposal_id. Emit CompositeSubmitted so indexers can join frame ↔ proposal
+    // on the shared frame_id without needing to join on block position.
+    emit_submitted(frame_id, ou.id(), step_count, proposer);
+}
+
+/// Checks every composite submission runs before the proposer check: versions,
+/// the frame's OU, OU active, frame non-empty, Composite enabled. Shared by
+/// `submit_composite` and `staked_voting::submit_composite`.
+public(package) fun check_submittable(ou: &OU, frame: &CompositeFrame) {
+    ou.check_version();
+    frame.check_frame_build_version();
+    assert!(frame.ou_id == ou.id(), EOUIdMismatch);
+    assert!(ou.status().is_active(), EOUNotActive);
+    assert!(!frame.step_type_keys.is_empty(), EEmptyFrame);
+    assert!(ou.is_type_enabled<CompositePayload>(), ENotComposable);
+}
+
+/// The rest of a composite submission after the proposer check: compute the
+/// effective config (component-wise max of the Composite base config and every
+/// step's, early pass only if all allow it), enforce the floor-gated step
+/// floors, raise the frame's version floor, seal and share it. Returns the
+/// payload, the effective config, the proposal's version floor, the frame ID
+/// and the step count. Shared by both voting modules.
+#[allow(lint(share_owned, custom_state_change))]
+public(package) fun seal_and_share(
+    ou: &OU,
+    mut frame: CompositeFrame,
+): (CompositePayload, ProposalConfig, u64, ID, u64) {
     // Compute effective config: component-wise max of the "Composite" base config
     // and every step type's config. This guarantees no step can weaken the bar.
     let effective = compute_effective_config(ou, &frame.step_types);
@@ -295,29 +345,11 @@ public fun submit_composite(
     // Share the frame; it is now immutable to callers (sealed + no public write API).
     transfer::public_share_object(frame);
 
-    proposal::create<CompositePayload>(
-        ou.id(),
-        ou.type_display_key<CompositePayload>(),
-        proposer,
-        metadata_ipfs,
-        payload,
-        effective,
-        ou.governance(),
-        true,
-        floor,
-        clock,
-        ctx,
-    );
+    (payload, effective, floor, frame_id, step_count)
+}
 
-    // proposal::create emits ProposalCreated (type_key="Composite") with the
-    // proposal_id. Emit CompositeSubmitted so indexers can join frame ↔ proposal
-    // on the shared frame_id without needing to join on block position.
-    event::emit(CompositeSubmitted {
-        frame_id,
-        ou_id: ou.id(),
-        step_count,
-        proposer,
-    });
+public(package) fun emit_submitted(frame_id: ID, ou_id: ID, step_count: u64, proposer: address) {
+    event::emit(CompositeSubmitted { frame_id, ou_id, step_count, proposer });
 }
 
 // === Execution: pipeline lifecycle ===
@@ -428,8 +460,7 @@ public fun advance_step<P: store>(
         pipeline.ou_id,
         pipeline.composite_proposal_id,
         payload,
-        step_config.permissions(),
-        step_config.borrow_scope(),
+        step_config.grant(),
         step_floor,
     );
 
@@ -519,7 +550,8 @@ public fun step_types(frame: &CompositeFrame): vector<TypeName> {
 // === Internal ===
 
 /// Compute the effective ProposalConfig for a composite as the component-wise
-/// max of the "Composite" base config and each step type's config.
+/// max of the "Composite" base config and each step type's config. Early pass
+/// is on only if the base config and every step allow it.
 fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalConfig {
     let base = ou.type_config<CompositePayload>();
 
@@ -527,6 +559,7 @@ fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalCo
     let mut approval_threshold = base.approval_threshold();
     let mut execution_delay_ms = base.execution_delay_ms();
     let mut cooldown_ms = base.cooldown_ms();
+    let mut early_pass = base.early_pass();
 
     let mut i = 0;
     while (i < step_types.length()) {
@@ -539,6 +572,7 @@ fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalCo
             execution_delay_ms = step_config.execution_delay_ms()
         };
         if (step_config.cooldown_ms() > cooldown_ms) { cooldown_ms = step_config.cooldown_ms() };
+        early_pass = early_pass && step_config.early_pass();
         i = i + 1;
     };
 
@@ -549,7 +583,7 @@ fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalCo
         base.expiry_ms(),
         execution_delay_ms,
         cooldown_ms,
-    )
+    ).with_early_pass(early_pass)
 }
 
 /// Enforce submission-time approval-threshold floors for floor-gated types

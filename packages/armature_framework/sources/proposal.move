@@ -8,6 +8,7 @@ use std::internal::Permit;
 use std::string::String;
 use std::type_name::TypeName;
 use sui::clock::Clock;
+use sui::dynamic_field as df;
 use sui::event;
 use sui::vec_map::{Self, VecMap};
 
@@ -41,10 +42,39 @@ const EPermissionDenied: u64 = 21;
 /// The request's type may borrow from the vault (VAULT_BORROW) but the cap
 /// type is not in its `borrow_scope`, and the request is not privileged.
 const EBorrowScopeDenied: u64 = 22;
+/// A Board vote path used on a staked proposal, or a staked path on a Board one.
+const EWrongSnapshotKind: u64 = 23;
+/// A staked vote after `snapshot + MAX_VOTING_EPOCHS` epochs.
+const EVotingEpochsExceeded: u64 = 24;
+/// A staked vote with less weight than the proposal's `min_vote_power`.
+const EBelowMinVotePower: u64 = 25;
+/// `finalize` before the voting deadline.
+const EVotingNotEnded: u64 = 26;
+/// `finalize` on a proposal whose tally does not pass.
+const ENotPassing: u64 = 27;
+/// `reclaim_receipt` before the voting deadline.
+const EReceiptLocked: u64 = 28;
+/// `reclaim_receipt` for a delegate with no receipt on this proposal.
+const ENoReceipt: u64 = 29;
+/// The cap type is in the request's `borrow_scope`, but its `borrow_ids` is
+/// non-empty and does not name this cap, and the request is not privileged.
+const EBorrowIdDenied: u64 = 30;
+/// `with_borrow_ids` given more than MAX_BORROW_IDS IDs.
+const ETooManyBorrowIds: u64 = 31;
+/// `with_borrow_ids` given the same ID twice.
+const EDuplicateBorrowId: u64 = 32;
 
 // === Constants ===
 
+/// Most capability IDs one type's `borrow_ids` may name. Every borrow scans
+/// the list and every request copies it, so it stays short.
+const MAX_BORROW_IDS: u64 = 32;
+
 const MIN_EXPIRY_MS: u64 = 3_600_000; // 1 hour
+/// Epochs after its snapshot that a staked proposal still takes votes. Must
+/// equal `armature_staking::staking::max_voting_epochs()`, which also stops
+/// weight reads past it.
+const MAX_VOTING_EPOCHS: u64 = 14;
 
 // === Structs ===
 
@@ -73,7 +103,49 @@ public struct ProposalConfig has copy, drop, store {
     /// Scopes a bit to a resource so, for example, a type minting one coin
     /// cannot reach the UpgradeCap or a SubOUControl in the same vault.
     borrow_scope: vector<TypeName>,
+    /// Staked OUs only: whether a proposal of this type passes as soon as no
+    /// remaining vote could change the outcome (see `record_staked_vote`).
+    /// Off by default; no effect on Board OUs, which already pass on reaching
+    /// quorum.
+    early_pass: bool,
+    /// The capability object IDs a request of this type may borrow or loan,
+    /// checked in addition to `borrow_scope`, never instead of it. Empty
+    /// means no ID restriction: any cap whose type is in `borrow_scope`.
+    /// Non-empty pins the type to these instances, for example one
+    /// SubOUControl among several, which a type scope cannot tell apart.
+    borrow_ids: vector<ID>,
 }
+
+/// The powers a request carries from its type's slot: permission bits,
+/// borrow scope and borrow IDs (see ProposalConfig). The mint functions take
+/// one Grant so a new grant field is added in one place.
+public struct Grant has copy, drop {
+    permissions: u64,
+    borrow_scope: vector<TypeName>,
+    borrow_ids: vector<ID>,
+}
+
+/// What fixes a proposal's voters and their weights. `total_snapshot_weight`
+/// stays a field of `Proposal` and means the same for both: all weight that
+/// can vote on the proposal.
+public enum Snapshot has copy, drop, store {
+    /// Board: the members at this roster version.
+    Roster { version: u64 },
+    /// Staked: delegates' lowest weights over the stake-age window before
+    /// `epoch`. `min_quorum` and `min_vote_power` are copied from the OU at
+    /// submission, so a later SetStakedParams change moves neither for an open vote.
+    Epoch {
+        epoch: u64,
+        min_quorum: u64,
+        min_vote_power: u64,
+    },
+}
+
+/// Dynamic field on a staked Proposal, keyed by the voting Delegate's ID.
+public struct VoteReceiptKey has copy, drop, store { delegate: ID }
+
+/// A delegate's vote on a staked proposal: stops double voting.
+public struct VoteReceipt has drop, store { approve: bool, weight: u64 }
 
 /// Status of a live proposal. Active -> Passed is the only transition.
 /// Execution and expiry delete the proposal, so neither is a stored status;
@@ -101,6 +173,8 @@ public struct ExecutionRequest<phantom P> {
     permissions: u64,
     /// P's slot `borrow_scope` when the request was minted (see ProposalConfig).
     borrow_scope: vector<TypeName>,
+    /// P's slot `borrow_ids` when the request was minted (see ProposalConfig).
+    borrow_ids: vector<ID>,
     privileged: bool,
     /// Version floor (see `version`) of the object that minted it. Every
     /// consumer checks it, so retired code can't finish work begun on it.
@@ -154,10 +228,13 @@ public struct Proposal<P: store> has key {
     proposer: address,
     metadata_ipfs: Option<String>,
     payload: P,
-    /// Roster version at creation. Voters are the members at this version
-    /// (governance::was_member_at); the roster itself is not copied.
-    snapshot_version: u64,
+    /// Board: the roster version at creation (governance::was_member_at; the
+    /// roster itself is not copied). Staked: the snapshot epoch and the OU's
+    /// minimums at submission.
+    snapshot: Snapshot,
     total_snapshot_weight: u64,
+    /// Board votes. Stays empty on a staked proposal, whose votes are
+    /// `VoteReceipt` dynamic fields so the object does not grow with turnout.
     votes_cast: VecMap<address, bool>,
     yes_weight: u64,
     no_weight: u64,
@@ -214,6 +291,29 @@ public struct ProposalExpired has copy, drop {
     ou_id: ID,
 }
 
+/// Emitted with `VoteCast` on a staked vote: the voting Delegate, which
+/// `VoteCast.voter` (the cap holder) does not name.
+public struct StakedVoteCast has copy, drop {
+    proposal_id: ID,
+    ou_id: ID,
+    delegate_id: ID,
+    voter: address,
+    approve: bool,
+    weight: u64,
+}
+
+/// Emitted when a staked proposal passes before its deadline (early pass).
+public struct ProposalPassedEarly has copy, drop {
+    proposal_id: ID,
+    ou_id: ID,
+}
+
+/// Emitted when a delegate reclaims its vote receipt's storage deposit.
+public struct VoteReceiptReclaimed has copy, drop {
+    proposal_id: ID,
+    delegate_id: ID,
+}
+
 // === ProposalConfig ===
 
 /// Create and validate a new ProposalConfig.
@@ -245,6 +345,8 @@ public fun new_config(
         composable_allowed: false,
         permissions: 0,
         borrow_scope: vector[],
+        early_pass: false,
+        borrow_ids: vector[],
     }
 }
 
@@ -286,6 +388,17 @@ public fun with_permissions(mut self: ProposalConfig, bits: u64): ProposalConfig
     self
 }
 
+/// Whether proposals of this type may pass early on a staked OU.
+public fun early_pass(self: &ProposalConfig): bool { self.early_pass }
+
+/// Return a copy of this config with `early_pass` set. Building a config grants
+/// nothing: the OU checks where it may be stored (never on a staked
+/// type-admin type).
+public fun with_early_pass(mut self: ProposalConfig, allowed: bool): ProposalConfig {
+    self.early_pass = allowed;
+    self
+}
+
 /// The capability types a request of this type may borrow or loan.
 public fun borrow_scope(self: &ProposalConfig): vector<TypeName> { self.borrow_scope }
 
@@ -302,6 +415,59 @@ public fun with_borrow_scope(mut self: ProposalConfig, scope: vector<TypeName>):
     self
 }
 
+/// The capability IDs a request of this type may borrow or loan; empty
+/// means any cap whose type is in `borrow_scope`.
+public fun borrow_ids(self: &ProposalConfig): vector<ID> { self.borrow_ids }
+
+/// Whether `ids` lets a request reach the cap `cap_id`: it is empty (no ID
+/// restriction) or names `cap_id`.
+public fun ids_allow(ids: &vector<ID>, cap_id: ID): bool {
+    ids.is_empty() || ids.contains(&cap_id)
+}
+
+/// Return a copy of this config with its borrow IDs replaced by `ids`.
+/// Aborts with ETooManyBorrowIds past MAX_BORROW_IDS and with
+/// EDuplicateBorrowId if an ID repeats. Building a config grants nothing: the
+/// OU checks who may write one when it is stored, and treats any change to
+/// the set of IDs like a borrow-scope change.
+public fun with_borrow_ids(mut self: ProposalConfig, ids: vector<ID>): ProposalConfig {
+    let n = ids.length();
+    assert!(n <= MAX_BORROW_IDS, ETooManyBorrowIds);
+    let mut i = 0;
+    while (i < n) {
+        let mut j = i + 1;
+        while (j < n) {
+            assert!(ids[i] != ids[j], EDuplicateBorrowId);
+            j = j + 1;
+        };
+        i = i + 1;
+    };
+    self.borrow_ids = ids;
+    self
+}
+
+public fun max_borrow_ids(): u64 { MAX_BORROW_IDS }
+
+/// Whether `a` and `b` name the same set of IDs, in any order.
+public fun same_borrow_ids(a: &vector<ID>, b: &vector<ID>): bool {
+    a.all!(|id| b.contains(id)) && b.all!(|id| a.contains(id))
+}
+
+/// This config's grant: the powers a request of its type carries.
+public(package) fun grant(self: &ProposalConfig): Grant {
+    Grant {
+        permissions: self.permissions,
+        borrow_scope: self.borrow_scope,
+        borrow_ids: self.borrow_ids,
+    }
+}
+
+/// The empty grant: no bits, no scope, no IDs (a controller override, whose
+/// type may have no slot).
+public(package) fun no_grant(): Grant {
+    Grant { permissions: 0, borrow_scope: vector[], borrow_ids: vector[] }
+}
+
 /// Whether a proposal with these weights passes: votes cast meet `quorum` of
 /// the snapshot weight, and YES votes meet `approval_threshold` of votes cast.
 public(package) fun passes(
@@ -314,6 +480,39 @@ public(package) fun passes(
     total_voted > 0
         && utils::gte_bps(total_voted, total_snapshot_weight, (self.quorum as u64))
         && utils::gte_bps(yes_weight, total_voted, (self.approval_threshold as u64))
+}
+
+/// Whether a staked tally passes at its deadline: `passes`, and votes cast
+/// reach `min_quorum`.
+public(package) fun passes_staked(
+    self: &ProposalConfig,
+    yes_weight: u64,
+    no_weight: u64,
+    total_snapshot_weight: u64,
+    min_quorum: u64,
+): bool {
+    self.passes(yes_weight, no_weight, total_snapshot_weight)
+        && yes_weight + no_weight >= min_quorum
+}
+
+/// Whether a staked tally has passed already, whatever the remaining weight
+/// does: assume all of it votes NO. Votes cast meet `quorum` of the total and
+/// `min_quorum`, and YES meets `approval_threshold` of the whole total (the
+/// total is all weight that can vote, so YES / final votes cast can only be
+/// higher).
+public(package) fun passes_early(
+    self: &ProposalConfig,
+    yes_weight: u64,
+    no_weight: u64,
+    total_snapshot_weight: u64,
+    min_quorum: u64,
+): bool {
+    let total_voted = yes_weight + no_weight;
+    total_voted > 0
+        && total_snapshot_weight > 0
+        && total_voted >= min_quorum
+        && utils::gte_bps(total_voted, total_snapshot_weight, (self.quorum as u64))
+        && utils::gte_bps(yes_weight, total_snapshot_weight, (self.approval_threshold as u64))
 }
 
 /// Abort with ECooldownActive if the type last executed less than
@@ -370,9 +569,63 @@ public fun total_snapshot_weight<P: store>(self: &Proposal<P>): u64 {
     self.total_snapshot_weight
 }
 
-/// Roster version the proposal was created at. Its voters are the members at
-/// this version.
-public fun snapshot_version<P: store>(self: &Proposal<P>): u64 { self.snapshot_version }
+/// Roster version a Board proposal was created at. Its voters are the members
+/// at this version. Aborts EWrongSnapshotKind on a staked proposal.
+public fun snapshot_version<P: store>(self: &Proposal<P>): u64 {
+    match (&self.snapshot) {
+        Snapshot::Roster { version } => *version,
+        Snapshot::Epoch { .. } => abort EWrongSnapshotKind,
+    }
+}
+
+/// What fixes this proposal's voters and weights.
+public fun snapshot<P: store>(self: &Proposal<P>): &Snapshot { &self.snapshot }
+
+/// True for a staked (epoch-snapshot) proposal.
+public fun is_staked_proposal<P: store>(self: &Proposal<P>): bool {
+    match (&self.snapshot) {
+        Snapshot::Roster { .. } => false,
+        Snapshot::Epoch { .. } => true,
+    }
+}
+
+/// Snapshot epoch of a staked proposal. Aborts EWrongSnapshotKind on Board.
+public fun snapshot_epoch<P: store>(self: &Proposal<P>): u64 {
+    match (&self.snapshot) {
+        Snapshot::Epoch { epoch, .. } => *epoch,
+        Snapshot::Roster { .. } => abort EWrongSnapshotKind,
+    }
+}
+
+/// `min_quorum` copied into a staked proposal at submission.
+public fun snapshot_min_quorum<P: store>(self: &Proposal<P>): u64 {
+    match (&self.snapshot) {
+        Snapshot::Epoch { min_quorum, .. } => *min_quorum,
+        Snapshot::Roster { .. } => abort EWrongSnapshotKind,
+    }
+}
+
+/// `min_vote_power` copied into a staked proposal at submission.
+public fun snapshot_min_vote_power<P: store>(self: &Proposal<P>): u64 {
+    match (&self.snapshot) {
+        Snapshot::Epoch { min_vote_power, .. } => *min_vote_power,
+        Snapshot::Roster { .. } => abort EWrongSnapshotKind,
+    }
+}
+
+public fun created_at_ms<P: store>(self: &Proposal<P>): u64 { self.created_at_ms }
+
+public fun passed_at_ms<P: store>(self: &Proposal<P>): Option<u64> { self.passed_at_ms }
+
+/// End of the voting period: `expiry_ms` after creation.
+public fun voting_deadline<P: store>(self: &Proposal<P>): u64 { self.voting_deadline_ms() }
+
+/// Whether `delegate` has voted on this staked proposal.
+public fun has_receipt<P: store>(self: &Proposal<P>, delegate: ID): bool {
+    df::exists(&self.id, VoteReceiptKey { delegate })
+}
+
+public fun max_voting_epochs(): u64 { MAX_VOTING_EPOCHS }
 
 // === Lifecycle: create ===
 
@@ -395,9 +648,71 @@ public(package) fun create<P: store>(
     ctx: &mut TxContext,
 ) {
     assert!(is_ou_active, EOUNotActive);
-    let snapshot_version = governance.roster_version();
+    let snapshot = Snapshot::Roster { version: governance.roster_version() };
     let total_snapshot_weight = governance.board_vote_total_weight();
+    create_internal(
+        ou_id,
+        type_key,
+        proposer,
+        metadata_ipfs,
+        payload,
+        config,
+        snapshot,
+        total_snapshot_weight,
+        min_version,
+        clock,
+        ctx,
+    );
+}
 
+/// Create a staked proposal and share it. `total_snapshot_weight` is the OU's
+/// total stake at `epoch` (`armature_staking::staking::total_at`); the caller
+/// (`staked_voting`) has read it and checked the proposer.
+#[allow(lint(share_owned))]
+public(package) fun create_staked<P: store>(
+    ou_id: ID,
+    type_key: std::ascii::String,
+    proposer: address,
+    metadata_ipfs: Option<String>,
+    payload: P,
+    config: ProposalConfig,
+    epoch: u64,
+    total_snapshot_weight: u64,
+    min_quorum: u64,
+    min_vote_power: u64,
+    min_version: u64,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    create_internal(
+        ou_id,
+        type_key,
+        proposer,
+        metadata_ipfs,
+        payload,
+        config,
+        Snapshot::Epoch { epoch, min_quorum, min_vote_power },
+        total_snapshot_weight,
+        min_version,
+        clock,
+        ctx,
+    );
+}
+
+#[allow(lint(share_owned))]
+fun create_internal<P: store>(
+    ou_id: ID,
+    type_key: std::ascii::String,
+    proposer: address,
+    metadata_ipfs: Option<String>,
+    payload: P,
+    config: ProposalConfig,
+    snapshot: Snapshot,
+    total_snapshot_weight: u64,
+    min_version: u64,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
     // Serialise before moving into the Option so the event captures the payload.
     let payload_bcs = std::bcs::to_bytes(&payload);
 
@@ -408,7 +723,7 @@ public(package) fun create<P: store>(
         proposer,
         metadata_ipfs,
         payload,
-        snapshot_version,
+        snapshot,
         total_snapshot_weight,
         votes_cast: vec_map::empty(),
         yes_weight: 0,
@@ -457,7 +772,8 @@ public(package) fun record_vote<P: store>(
     let voter = ctx.sender();
 
     // Voter must have been a member when the proposal was created
-    assert!(governance.was_member_at(voter, self.snapshot_version), ENotInSnapshot);
+    let version = self.snapshot_version_or_abort();
+    assert!(governance.was_member_at(voter, version), ENotInSnapshot);
 
     // No double voting
     assert!(!self.votes_cast.contains(&voter), EAlreadyVoted);
@@ -495,6 +811,125 @@ public(package) fun record_vote<P: store>(
     };
 }
 
+/// Record a delegate's vote on a staked proposal. `weight` is the delegate's
+/// weight at the proposal's snapshot (`staking::power_at`) and `voter` the
+/// `DelegateCap` holder; `staked_voting::vote` has checked both, the coin and
+/// the scope. Requires an Active proposal, a time before the voting deadline,
+/// a current epoch of at most `snapshot + MAX_VOTING_EPOCHS`, a weight of at
+/// least the proposal's `min_vote_power`, and no receipt for the delegate.
+///
+/// The outcome is decided at the deadline (`finalize`), except on a type that
+/// opted in to early pass: then the vote that makes the outcome certain
+/// passes the proposal at once and it takes no more votes.
+public(package) fun record_staked_vote<P: store>(
+    self: &mut Proposal<P>,
+    delegate: ID,
+    voter: address,
+    weight: u64,
+    approve: bool,
+    clock: &Clock,
+    ctx: &TxContext,
+) {
+    assert!(self.status.is_active(), ENotActive);
+    let now = clock.timestamp_ms();
+    assert!(now < self.voting_deadline_ms(), EVotingClosed);
+    let (epoch, min_quorum, min_vote_power) = self.epoch_snapshot_or_abort();
+    assert!(ctx.epoch() <= epoch + MAX_VOTING_EPOCHS, EVotingEpochsExceeded);
+    assert!(weight >= min_vote_power, EBelowMinVotePower);
+    let key = VoteReceiptKey { delegate };
+    assert!(!df::exists(&self.id, key), EAlreadyVoted);
+    df::add(&mut self.id, key, VoteReceipt { approve, weight });
+
+    if (approve) {
+        self.yes_weight = self.yes_weight + weight;
+    } else {
+        self.no_weight = self.no_weight + weight;
+    };
+
+    let proposal_id = object::id(self);
+    event::emit(VoteCast { proposal_id, ou_id: self.ou_id, voter, approve, weight });
+    event::emit(StakedVoteCast {
+        proposal_id,
+        ou_id: self.ou_id,
+        delegate_id: delegate,
+        voter,
+        approve,
+        weight,
+    });
+
+    if (
+        self.config.early_pass
+            && self
+                .config
+                .passes_early(self.yes_weight, self.no_weight, self.total_snapshot_weight, min_quorum)
+    ) {
+        self.status = ProposalStatus::Passed;
+        self.passed_at_ms = option::some(now);
+        event::emit(ProposalPassed {
+            proposal_id,
+            ou_id: self.ou_id,
+            yes_weight: self.yes_weight,
+            no_weight: self.no_weight,
+        });
+        event::emit(ProposalPassedEarly { proposal_id, ou_id: self.ou_id });
+    };
+}
+
+/// Record the result of a staked proposal after its voting deadline: mark it
+/// Passed if its tally passes (`passes_staked`), else abort ENotPassing.
+/// Anyone may call it. `passed_at_ms` is set to the deadline, not the time of
+/// the call, so nobody can move the execution window by finalizing late.
+public(package) fun finalize<P: store>(self: &mut Proposal<P>, clock: &Clock) {
+    assert!(self.status.is_active(), ENotActive);
+    let (_, min_quorum, _) = self.epoch_snapshot_or_abort();
+    let deadline = self.voting_deadline_ms();
+    assert!(clock.timestamp_ms() >= deadline, EVotingNotEnded);
+    assert!(
+        self
+            .config
+            .passes_staked(self.yes_weight, self.no_weight, self.total_snapshot_weight, min_quorum),
+        ENotPassing,
+    );
+    self.status = ProposalStatus::Passed;
+    self.passed_at_ms = option::some(deadline);
+    event::emit(ProposalPassed {
+        proposal_id: object::id(self),
+        ou_id: self.ou_id,
+        yes_weight: self.yes_weight,
+        no_weight: self.no_weight,
+    });
+}
+
+/// Delete `delegate`'s vote receipt after the voting deadline; its storage
+/// rebate goes to the transaction's gas payer. A receipt not reclaimed before
+/// the proposal is executed or expires is orphaned with the deleted object.
+public(package) fun reclaim_receipt<P: store>(self: &mut Proposal<P>, delegate: ID, clock: &Clock) {
+    let (_, _, _) = self.epoch_snapshot_or_abort();
+    assert!(clock.timestamp_ms() >= self.voting_deadline_ms(), EReceiptLocked);
+    let key = VoteReceiptKey { delegate };
+    assert!(df::exists(&self.id, key), ENoReceipt);
+    let _: VoteReceipt = df::remove(&mut self.id, key);
+    event::emit(VoteReceiptReclaimed { proposal_id: object::id(self), delegate_id: delegate });
+}
+
+fun snapshot_version_or_abort<P: store>(self: &Proposal<P>): u64 {
+    match (&self.snapshot) {
+        Snapshot::Roster { version } => *version,
+        Snapshot::Epoch { .. } => abort EWrongSnapshotKind,
+    }
+}
+
+fun epoch_snapshot_or_abort<P: store>(self: &Proposal<P>): (u64, u64, u64) {
+    match (&self.snapshot) {
+        Snapshot::Epoch { epoch, min_quorum, min_vote_power } => (
+            *epoch,
+            *min_quorum,
+            *min_vote_power,
+        ),
+        Snapshot::Roster { .. } => abort EWrongSnapshotKind,
+    }
+}
+
 // === Lifecycle: expire ===
 
 /// Delete a proposal that can no longer be executed, and emit ProposalExpired.
@@ -502,6 +937,9 @@ public(package) fun record_vote<P: store>(
 ///
 /// An Active proposal expires `expiry_ms` after creation. A Passed proposal
 /// expires when its execution window closes (see `execution_deadline_ms`).
+/// A staked Active proposal whose tally passes (it awaits `finalize`) is
+/// treated as passed at its deadline: it expires only when that execution
+/// window closes, so nobody can delete a winning proposal at the deadline.
 /// Aborts with ENotExpired before then. Deadlines saturate at u64::MAX, so a
 /// proposal whose config makes the sum overflow never expires (see new_config).
 ///
@@ -510,7 +948,15 @@ public fun delete_expired_proposal<P: store + drop>(proposal: Proposal<P>, clock
     proposal.check_proposal_version();
     let now = clock.timestamp_ms();
     let deadline = match (&proposal.status) {
-        ProposalStatus::Active => proposal.voting_deadline_ms(),
+        ProposalStatus::Active => {
+            let voting_deadline = proposal.voting_deadline_ms();
+            if (proposal.is_unfinalized_winner()) {
+                utils::saturating_add(
+                    utils::saturating_add(voting_deadline, proposal.config.execution_delay_ms),
+                    proposal.config.expiry_ms,
+                )
+            } else voting_deadline
+        },
         ProposalStatus::Passed => proposal.execution_deadline_ms(),
     };
     assert!(now >= deadline, ENotExpired);
@@ -518,6 +964,21 @@ public fun delete_expired_proposal<P: store + drop>(proposal: Proposal<P>, clock
     let Proposal { id, ou_id, .. } = proposal;
     event::emit(ProposalExpired { proposal_id: id.to_inner(), ou_id });
     id.delete();
+}
+
+/// A staked Active proposal whose tally would pass at its deadline.
+fun is_unfinalized_winner<P: store>(self: &Proposal<P>): bool {
+    match (&self.snapshot) {
+        Snapshot::Roster { .. } => false,
+        Snapshot::Epoch { min_quorum, .. } => self
+            .config
+            .passes_staked(
+                self.yes_weight,
+                self.no_weight,
+                self.total_snapshot_weight,
+                *min_quorum,
+            ),
+    }
 }
 
 /// End of an Active proposal's voting period: `expiry_ms` after creation.
@@ -540,9 +1001,10 @@ fun execution_deadline_ms<P: store>(self: &Proposal<P>): u64 {
 // === Lifecycle: execute ===
 
 /// Execute a passed proposal and delete it. Returns the payload alongside an
-/// ExecutionRequest hot potato carrying `permissions` (the type's current
-/// slot bits); the storage rebate goes to the transaction's
-/// gas payer. The executor must be a current board member. Checks the
+/// ExecutionRequest hot potato carrying `grant` (the type's current slot
+/// grant); the storage rebate goes to the transaction's
+/// gas payer. The executor must be a current board member (`execute`), or
+/// pass the caller's eligibility check (`execute_eligible`). Checks the
 /// execution window (see `execution_deadline_ms`) and cooldown (time since
 /// last execution of this type in the OU). Callers wrap both return values
 /// into a ticket via proposal::new_ticket_standalone.
@@ -551,8 +1013,32 @@ public(package) fun execute<P: store>(
     governance: &GovernanceConfig,
     last_executed_at_ms: Option<u64>,
     execution_paused: bool,
-    permissions: u64,
-    borrow_scope: vector<TypeName>,
+    grant: Grant,
+    min_version: u64,
+    clock: &Clock,
+    ctx: &TxContext,
+): (P, ExecutionRequest<P>) {
+    let eligible = governance.is_board_member(ctx.sender());
+    execute_eligible(
+        self,
+        eligible,
+        last_executed_at_ms,
+        execution_paused,
+        grant,
+        min_version,
+        clock,
+        ctx,
+    )
+}
+
+/// `execute` with executor eligibility decided by the caller
+/// (`staked_voting`: delegate weight or the executor list).
+public(package) fun execute_eligible<P: store>(
+    self: Proposal<P>,
+    executor_eligible: bool,
+    last_executed_at_ms: Option<u64>,
+    execution_paused: bool,
+    grant: Grant,
     min_version: u64,
     clock: &Clock,
     ctx: &TxContext,
@@ -563,8 +1049,7 @@ public(package) fun execute<P: store>(
 
     let executor = ctx.sender();
 
-    // Executor must be a current board member
-    assert!(governance.is_board_member(executor), ENotEligible);
+    assert!(executor_eligible, ENotEligible);
 
     let now = clock.timestamp_ms();
     let passed_at = *self.passed_at_ms.borrow();
@@ -597,8 +1082,9 @@ public(package) fun execute<P: store>(
         ExecutionRequest<P> {
             ou_id,
             proposal_id,
-            permissions,
-            borrow_scope,
+            permissions: grant.permissions,
+            borrow_scope: grant.borrow_scope,
+            borrow_ids: grant.borrow_ids,
             privileged: false,
             min_version: version::raised(min_version),
         },
@@ -662,6 +1148,7 @@ public(package) fun execute_single_vote<P: store>(
             proposal_id,
             permissions: config.permissions,
             borrow_scope: config.borrow_scope,
+            borrow_ids: config.borrow_ids,
             privileged: false,
             min_version: version::raised(min_version),
         },
@@ -677,8 +1164,8 @@ public(package) fun execute_single_vote<P: store>(
 /// and ProposalExecuted; there is no vote, so no VoteCast or ProposalPassed.
 /// The payload is only serialised into the event; the caller keeps it.
 ///
-/// `permissions` and `borrow_scope` are the type's slot bits and scope (0 and
-/// empty for a controller override, whose type may have no slot). `privileged`
+/// `grant` is the type's slot grant (`no_grant()` for a controller override,
+/// whose type may have no slot). `privileged`
 /// marks a controller override: only controller::privileged_submit passes
 /// true. The bypass path passes false, so a bypass request is held to the
 /// bits and scope its type holds like any other.
@@ -688,8 +1175,7 @@ public(package) fun privileged_execute<P: store>(
     proposer: address,
     metadata_ipfs: Option<String>,
     payload: &P,
-    permissions: u64,
-    borrow_scope: vector<TypeName>,
+    grant: Grant,
     privileged: bool,
     min_version: u64,
     ctx: &mut TxContext,
@@ -704,8 +1190,9 @@ public(package) fun privileged_execute<P: store>(
     ExecutionRequest {
         ou_id,
         proposal_id,
-        permissions,
-        borrow_scope,
+        permissions: grant.permissions,
+        borrow_scope: grant.borrow_scope,
+        borrow_ids: grant.borrow_ids,
         privileged,
         min_version: version::raised(min_version),
     }
@@ -732,6 +1219,7 @@ public(package) fun new_execution_request<P>(
         proposal_id,
         permissions: 0,
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: false,
         min_version: version::raised(min_version),
     }
@@ -765,17 +1253,29 @@ public fun req_borrow_scope<P>(self: &ExecutionRequest<P>): vector<TypeName> {
     self.borrow_scope
 }
 
-/// Whether this request may borrow a capability of type `cap`: it is
-/// privileged, or `cap` is in its borrow scope. Checked in addition to
-/// VAULT_BORROW, never instead of it.
-public fun req_may_borrow<P>(self: &ExecutionRequest<P>, cap: &TypeName): bool {
-    self.privileged || self.borrow_scope.contains(cap)
+/// The capability IDs this request may borrow or loan; empty means any cap
+/// its `borrow_scope` admits (see ExecutionRequest).
+public fun req_borrow_ids<P>(self: &ExecutionRequest<P>): vector<ID> {
+    self.borrow_ids
 }
 
-/// Abort with EBorrowScopeDenied unless `req_may_borrow(cap)`. The vault's
-/// borrow and loan functions call this after `assert_permitted(VAULT_BORROW)`.
-public fun assert_may_borrow<P>(self: &ExecutionRequest<P>, cap: &TypeName) {
-    assert!(self.req_may_borrow(cap), EBorrowScopeDenied);
+/// Whether this request may borrow the capability `cap_id` of type `cap`: it
+/// is privileged, or `cap` is in its borrow scope and its borrow IDs are
+/// empty or name `cap_id`. Checked in addition to VAULT_BORROW, never
+/// instead of it.
+public fun req_may_borrow_id<P>(self: &ExecutionRequest<P>, cap: &TypeName, cap_id: ID): bool {
+    self.privileged
+        || (self.borrow_scope.contains(cap) && ids_allow(&self.borrow_ids, cap_id))
+}
+
+/// Abort unless `req_may_borrow_id(cap, cap_id)`: EBorrowScopeDenied if `cap`
+/// is outside the borrow scope, EBorrowIdDenied if the type is in scope but
+/// the borrow IDs exclude `cap_id`. The vault's borrow and loan functions
+/// call this after `assert_permitted(VAULT_BORROW)`.
+public fun assert_may_borrow<P>(self: &ExecutionRequest<P>, cap: &TypeName, cap_id: ID) {
+    if (self.req_may_borrow_id(cap, cap_id)) return;
+    assert!(self.borrow_scope.contains(cap), EBorrowScopeDenied);
+    abort EBorrowIdDenied
 }
 
 /// Consume the execution request. Framework-internal only.
@@ -785,6 +1285,7 @@ public(package) fun consume<P>(req: ExecutionRequest<P>) {
         proposal_id: _,
         permissions: _,
         borrow_scope: _,
+        borrow_ids: _,
         privileged: _,
         min_version,
     } = req;
@@ -901,6 +1402,7 @@ public fun discharge<P: store + drop>(ticket: ExecutionTicket<P>, _: Permit<P>) 
         proposal_id: _,
         permissions: _,
         borrow_scope: _,
+        borrow_ids: _,
         privileged: _,
         min_version,
     } = request;
@@ -917,6 +1419,7 @@ public fun discharge_returning_payload<P: store>(ticket: ExecutionTicket<P>, _: 
         proposal_id: _,
         permissions: _,
         borrow_scope: _,
+        borrow_ids: _,
         privileged: _,
         min_version,
     } = request;
@@ -940,21 +1443,21 @@ public(package) fun new_ticket_standalone<P: store>(
     }
 }
 
-/// Called by composite::advance_step with the step type's slot bits and scope.
+/// Called by composite::advance_step with the step type's slot grant.
 public(package) fun new_ticket_composite<P>(
     ou_id: ID,
     composite_proposal_id: ID,
     payload: P,
-    permissions: u64,
-    borrow_scope: vector<TypeName>,
+    grant: Grant,
     min_version: u64,
 ): ExecutionTicket<P> {
     ExecutionTicket {
         request: ExecutionRequest {
             ou_id,
             proposal_id: composite_proposal_id,
-            permissions,
-            borrow_scope,
+            permissions: grant.permissions,
+            borrow_scope: grant.borrow_scope,
+            borrow_ids: grant.borrow_ids,
             privileged: false,
             min_version: version::raised(min_version),
         },
@@ -1021,10 +1524,19 @@ public fun with_min_version_for_testing<P>(
         proposal_id,
         permissions,
         borrow_scope,
+        borrow_ids,
         privileged,
         min_version: _,
     } = req;
-    ExecutionRequest { ou_id, proposal_id, permissions, borrow_scope, privileged, min_version }
+    ExecutionRequest {
+        ou_id,
+        proposal_id,
+        permissions,
+        borrow_scope,
+        borrow_ids,
+        privileged,
+        min_version,
+    }
 }
 
 #[test_only]
@@ -1094,6 +1606,7 @@ public fun new_execution_request_for_testing<P>(ou_id: ID, proposal_id: ID): Exe
         proposal_id,
         permissions: permissions::all(),
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: false,
         min_version: version::min_supported(),
     }
@@ -1110,6 +1623,7 @@ public fun with_borrow_scope_for_testing<P>(
         proposal_id,
         permissions,
         borrow_scope: _,
+        borrow_ids,
         privileged,
         min_version,
     } = req;
@@ -1118,6 +1632,33 @@ public fun with_borrow_scope_for_testing<P>(
         proposal_id,
         permissions,
         borrow_scope: scope,
+        borrow_ids,
+        privileged,
+        min_version,
+    }
+}
+
+#[test_only]
+/// Return `req` with its borrow IDs replaced by `ids`.
+public fun with_borrow_ids_for_testing<P>(
+    req: ExecutionRequest<P>,
+    ids: vector<ID>,
+): ExecutionRequest<P> {
+    let ExecutionRequest {
+        ou_id,
+        proposal_id,
+        permissions,
+        borrow_scope,
+        borrow_ids: _,
+        privileged,
+        min_version,
+    } = req;
+    ExecutionRequest {
+        ou_id,
+        proposal_id,
+        permissions,
+        borrow_scope,
+        borrow_ids: ids,
         privileged,
         min_version,
     }
@@ -1135,6 +1676,7 @@ public fun new_permitted_request_for_testing<P>(
         proposal_id,
         permissions: bits,
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: false,
         min_version: version::min_supported(),
     }
@@ -1148,6 +1690,7 @@ public fun new_privileged_request_for_testing<P>(ou_id: ID, proposal_id: ID): Ex
         proposal_id,
         permissions: 0,
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: true,
         min_version: version::min_supported(),
     }
@@ -1169,6 +1712,7 @@ public fun consume_execution_request_for_testing<P>(req: ExecutionRequest<P>) {
         proposal_id: _,
         permissions: _,
         borrow_scope: _,
+        borrow_ids: _,
         privileged: _,
         min_version: _,
     } = req;
@@ -1189,6 +1733,7 @@ public fun new_standalone_ticket_for_testing<P: store>(
         proposal_id,
         permissions: permissions::all(),
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: false,
         min_version: version::min_supported(),
     };
@@ -1233,6 +1778,7 @@ public fun privileged_create_for_testing<P: store>(
         proposal_id,
         permissions: permissions::all(),
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: false,
         min_version: version::min_supported(),
     };
@@ -1256,6 +1802,7 @@ public fun new_composite_ticket_for_testing<P: store>(
         proposal_id,
         permissions: permissions::all(),
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: false,
         min_version: version::min_supported(),
     };
@@ -1275,6 +1822,7 @@ public fun new_external_ticket_for_testing<P: store>(
         proposal_id,
         permissions: permissions::all(),
         borrow_scope: vector[],
+        borrow_ids: vector[],
         privileged: false,
         min_version: version::min_supported(),
     };

@@ -74,8 +74,7 @@ fun privileged_request_is_stamped_at_least_min_supported() {
         creator(),
         option::none(),
         &Payload {},
-        0,
-        vector[],
+        proposal::no_grant(),
         true,
         stale(),
         sc.ctx(),
@@ -91,8 +90,7 @@ fun composite_ticket_is_stamped_at_least_min_supported() {
         other_id(),
         other_id(),
         Payload {},
-        0,
-        vector[],
+        proposal::no_grant(),
         stale(),
     );
     assert!(t.ticket_min_version() == version::min_supported());

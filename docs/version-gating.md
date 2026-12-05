@@ -9,7 +9,7 @@ Every published version of a Sui package stays callable forever, and an object m
 | `VERSION`, `MIN_SUPPORTED` | `sources/version.move` | This release's version, and the oldest version it still trusts. |
 | `min_version: u64` | `OU`, `CapabilityVault`, `TreasuryVault`, `Charter`, `EmergencyFreeze`, `Proposal`, `CompositeFrame`, `EncryptedEntry` | The oldest version allowed to act on the object. Starts at `MIN_SUPPORTED`, or the parent's floor for a SubOU, a SpawnOU successor and an OU's companions. |
 | Stamp | `ExecutionRequest`, `CapLoan`, `Pipeline` (and `ExecutionTicket`, `AssetTransfer` through the request they wrap) | The highest floor among the objects that minted it, raised to the minting release's `MIN_SUPPORTED`. Every consumer checks it both ways (`version::assert_stamp_supported`). |
-| Check | 89 public functions that change state, `encrypted_entry::seal_approve`, and the `enforce` functions | `VERSION >= min_version`, else `version::EVersionRetired`. `&mut` paths also raise the floor to `MIN_SUPPORTED`. A hot-potato stamp below `MIN_SUPPORTED` aborts with `version::EMintedByRetiredVersion`. |
+| Check | Every public function that changes state (110 at this writing), `encrypted_entry::seal_approve`, and the `enforce` functions | `VERSION >= min_version`, else `version::EVersionRetired`. `&mut` paths also raise the floor to `MIN_SUPPORTED`. A hot-potato stamp below `MIN_SUPPORTED` aborts with `version::EMintedByRetiredVersion`. |
 | `enforce_version` / `enforce_proposal_version` | each object module | Permissionless. Raises the floor to `MIN_SUPPORTED`, never lowers it, and emits `version::VersionFloorRaised` when it moves. |
 
 Why stamps are checked both ways: an object's floor only rises when something touches it, so right after a security upgrade an OU can still sit at the old floor while its treasury has already been raised (anyone can call `deposit`). Without the lower bound, retired code could mint a ticket from the unswept OU, and current code would accept it and spend it against the raised treasury. Only a retired release can mint a stamp below the current `MIN_SUPPORTED`, so current code refuses it.
@@ -20,7 +20,13 @@ An unsealed `CompositeFrame` is an owned object, so the sweep can't reach it. It
 
 Getters stay ungated, so dependents linked to an older framework can always read. `scripts/check_version_gates.py` (run in CI) fails if a public function that takes a gated object `&mut` or by value, takes a hot potato by value, or is one of the read-only authority paths (vault borrows, ticket mints, `ticket_request`) skips the check.
 
-Root OUs (`ou::create`, `tribe::create_tribe*`) and composite frames (`composite::new_frame`) take no gated object, so retired code can still create one after a sweep. Run the sweep until no object reads below the floor.
+Root OUs (`ou::create`, `org::create_configured`, `org::create_org_configured`, `tribe::create_tribe*`) and composite frames (`composite::new_frame`) take no gated object, so retired code can still create one after a sweep. Run the sweep until no object reads below the floor.
+
+## Staked governance
+
+`staked_voting` is gated like `board_voting`: every entry point checks the OU and, where it takes one, the `Proposal`, and the `&mut` paths (`vote`, `finalize`, `reclaim_receipt`, `ticket_from_vote`, `ticket_from_vote_by_executor`) raise floors as they go. `submit_proposal`, `ticket_from_vote_readonly`, `ticket_from_vote_by_executor_readonly` and `admin_ops::propose_update_proposal_config_staked` are in `READONLY_GATED`. Their abort tests are in `tests/version_gate_tests_staked.move`.
+
+`armature_staking` has no gate and is outside the script's scope: it is immutable, so no release of it can be retired. Exit never depends on the framework: `staking::unstake` touches no framework object, so no framework upgrade, sweep or retirement can block it. The framework is the switch for a staking bug: a security upgrade can make the old `staked_voting` functions abort.
 
 ## Routine upgrade (no security fix)
 

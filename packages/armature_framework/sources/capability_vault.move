@@ -165,7 +165,7 @@ public fun receive_cap_authorized<T: key + store, Send, Recv>(
 
 /// Borrow an immutable reference to a stored capability.
 /// Requires VAULT_BORROW (`proposal::assert_permitted`) and `T` in the
-/// request's borrow scope (`proposal::assert_may_borrow`).
+/// request's borrow scope and borrow IDs (`proposal::assert_may_borrow`).
 public fun borrow_cap<T: key + store, P>(
     self: &CapabilityVault,
     cap_id: ID,
@@ -175,7 +175,7 @@ public fun borrow_cap<T: key + store, P>(
     req.check_request_version();
     assert!(self.ou_id == req.req_ou_id(), EOUIdMismatch);
     req.assert_permitted(permissions::vault_borrow());
-    req.assert_may_borrow(&type_name::with_defining_ids<T>());
+    req.assert_may_borrow(&type_name::with_defining_ids<T>(), cap_id);
     dof::borrow(&self.id, cap_id)
 }
 
@@ -202,7 +202,7 @@ public fun borrow_external_cap<P>(
 
 /// Borrow a mutable reference to a stored capability.
 /// Requires VAULT_BORROW (`proposal::assert_permitted`) and `T` in the
-/// request's borrow scope (`proposal::assert_may_borrow`).
+/// request's borrow scope and borrow IDs (`proposal::assert_may_borrow`).
 public fun borrow_cap_mut<T: key + store, P>(
     self: &mut CapabilityVault,
     cap_id: ID,
@@ -212,7 +212,7 @@ public fun borrow_cap_mut<T: key + store, P>(
     req.check_request_version();
     assert!(self.ou_id == req.req_ou_id(), EOUIdMismatch);
     req.assert_permitted(permissions::vault_borrow());
-    req.assert_may_borrow(&type_name::with_defining_ids<T>());
+    req.assert_may_borrow(&type_name::with_defining_ids<T>(), cap_id);
     dof::borrow_mut(&mut self.id, cap_id)
 }
 
@@ -221,7 +221,7 @@ public fun borrow_cap_mut<T: key + store, P>(
 /// Loan a capability out of the vault. Returns the capability and a hot-potato CapLoan.
 /// Registries are NOT updated — the capability is considered "held" during the loan.
 /// Requires VAULT_BORROW (`proposal::assert_permitted`) and `T` in the
-/// request's borrow scope (`proposal::assert_may_borrow`).
+/// request's borrow scope and borrow IDs (`proposal::assert_may_borrow`).
 public fun loan_cap<T: key + store, P>(
     self: &mut CapabilityVault,
     cap_id: ID,
@@ -231,7 +231,7 @@ public fun loan_cap<T: key + store, P>(
     req.check_request_version();
     assert!(self.ou_id == req.req_ou_id(), EOUIdMismatch);
     req.assert_permitted(permissions::vault_borrow());
-    req.assert_may_borrow(&type_name::with_defining_ids<T>());
+    req.assert_may_borrow(&type_name::with_defining_ids<T>(), cap_id);
     let cap: T = dof::remove(&mut self.id, cap_id);
     let loan = CapLoan {
         cap_id,

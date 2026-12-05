@@ -10,6 +10,8 @@ that stands in for a third party:
 | `armature_world_bridge` | First-party extension: EVE Frontier world integration (autojoin) | Frequent |
 | `armature_external_type_tests` | Test-only fixture shaped like a third-party integrator (`Rebalance<T>`) | Never published |
 
+`armature_staking` (stakes and delegates for [staked governance](staked-governance.md)) defines no proposal types. It sits below the framework: the framework depends on it, it depends on nothing in Armature, and it is made immutable after audit, so it never upgrades.
+
 This page is the rule for deciding where a new proposal type goes, and why the
 current inventory sits where it does. It exists because a type's package is a
 one-way door: a type's identity is its defining package, so moving a type later
@@ -85,7 +87,7 @@ Two standing constraints sit on top of the rule:
 
 | Types | Bits (scope) | Package | Rule |
 |---|---|---|---|
-| EnableProposalType, DisableProposalType, UpdateProposalConfig, EnableBypassType, DisableBypassType | TYPE_ADMIN (+ vault) | framework | 1, 2 |
+| EnableProposalType, DisableProposalType, UpdateProposalConfig, EnableBypassType, DisableBypassType, SetStakedParams | TYPE_ADMIN (+ vault) | framework | 1, 2 |
 | AddMember, RemoveMember, BatchAddMembers, BatchRemoveMembers, SetBoard, UpdateMetadata | BOARD_*, METADATA | framework | 1 |
 | SpawnOU, CreateSubOU, SpinOutSubOU, TransferAssets | MIGRATE, VAULT_*, TREASURY_WITHDRAW; SpinOutSubOU scoped to `SubOUControl` | framework | 1 |
 | TransferFreezeAdmin, UnfreezeProposalType, UpdateFreezeConfig, UpdateFreezeExemptTypes | FREEZE | framework | 1, 3 |

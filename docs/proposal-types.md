@@ -2,6 +2,8 @@
 
 All governance actions in Armature are encoded as typed proposal payloads. Each type must be enabled on the OU before it can be submitted, and is subject to the `ProposalConfig` (approval threshold, cooldown, quorum, permission bits) for that type.
 
+An OU is governed by a Board or by stake ([staked governance](staked-governance.md)). Staked OUs cannot enable the Board types below, hold the staked type-admin rule (quorum ≥ 40%, threshold ≥ 80%, execution delay ≥ 2 days, no early pass) on `EnableProposalType`, `EnableBypassType`, `UpdateProposalConfig`, `SetStakedParams` and `SpawnOU`, and cap every config's `expiry_ms` at 13 days.
+
 Each entry lists the **permission bits** the type needs (see [Permissions](#permissions) below) and its **floor**, the minimum `approval_threshold` any config for the type must meet. Framework types hold **fixed** bits (`ou::framework_permissions`) that no config can change. `armature_proposals` types must be enabled with the bits named by `armature_proposals::type_permissions`, or their handler aborts with `proposal::EPermissionDenied`.
 
 ---
@@ -31,11 +33,18 @@ Remove a proposal type from the OU's enabled set. The handler rejects attempts t
 ### `EnableBypassType` / `DisableBypassType`
 Enable a type and mint its `ExternalExecutionCap` into the vault (so it executes without a vote via `ticket_from_cap`), or extract and destroy the cap and disable the type. `EnableBypassType` sets the new type's bits from its payload config and checks 80% on the actual vote weights. Not available on SubOUs.
 
-**Bits:** `TYPE_ADMIN` + `VAULT_STORE` / `TYPE_ADMIN` + `VAULT_EXTRACT` (fixed). **Floor:** 80%.
+**Bits:** `TYPE_ADMIN` + `VAULT_STORE` / `TYPE_ADMIN` + `VAULT_EXTRACT` (fixed). **Floor:** 80%. On a staked OU the execution-time check is 32% of total stake (80% YES at 40% turnout).
+
+### `SetStakedParams`
+Staked OUs only. Replace the OU's `min_quorum`, `min_vote_power`, `min_propose_bps` and designated executors (at most 16). Zero minimums are refused. Open proposals keep the minimums they were created with. Seeded by default on staked OUs; cannot be enabled on a Board OU.
+
+**Bits:** `TYPE_ADMIN` (fixed). **Floor:** 80%, plus the staked type-admin rule.
 
 ---
 
 ## Board
+
+Board OUs only: a staked OU cannot enable these types, and the roster mutators abort on it (`governance::ENotBoardGovernance`).
 
 ### `AddMember`
 Add a single address to the OU's board. Lighter-weight alternative to `SetBoard` when only one address needs to be added.
@@ -141,6 +150,8 @@ Destroy the `SubOUControl` relationship and grant a SubOU full independence. Irr
 
 **Bits:** `VAULT_BORROW` + `VAULT_EXTRACT` (fixed), scoped to `SubOUControl` (fixed). **Floor:** 80%.
 
+The handler ties everything to the payload's `subou_id`: the SubOU object (`lifecycle_ops::ESubOUMismatch`, 11), its vault (`ESubOUVaultMismatch`, 1), the loaned `SubOUControl` (must be that SubOU's registered control) and the extracted `FreezeAdminCap` (`EFreezeCapMismatch`, 12). Pinning the type's borrow IDs to one `SubOUControl` therefore confines it to that SubOU.
+
 ### `TransferCapToSubOU`
 Transfer a capability from this OU's `CapabilityVault` to a SubOU's vault. Used to delegate specific authorities (e.g. a `TreasuryCap`) to a subordinate OU. The target must be a SubOU whose registered `SubOUControl` sits in this OU's vault (`controller::receive_cap_from_controller`).
 
@@ -224,6 +235,10 @@ A config holding any 80% bit must have `approval_threshold >= 8000` (`ou::permis
 ### Borrow scope
 
 `VAULT_BORROW` says a type may borrow from the vault; `ProposalConfig.borrow_scope` says which capability types. It is a list of `std::type_name::with_defining_ids` names, set with `with_borrow_scope(scope)`, and deny-by-default: an empty scope borrows nothing. The vault checks it on `borrow_cap`, `borrow_cap_mut` and `loan_cap` after the bit (`proposal::EBorrowScopeDenied`, 22). It rides on the request exactly like the bits, and changing it follows the same grant rules: only the three type-admin meta-types or a privileged request may set or change a scope, never inside a composite, and framework types hold a fixed scope (`ou::framework_borrow_scope`; only `SpinOutSubOU` borrows, and only `SubOUControl`). A scope names cap types per instantiation, so `MintCoin<T>` scoped to `TreasuryCap<T>` cannot borrow another coin's cap, the `UpgradeCap` or a `SubOUControl` in the same vault, whatever its handler does. `armature_proposals::type_permissions` publishes each built-in type's scope beside its bits.
+
+`ProposalConfig.borrow_ids` narrows the scope to specific capability instances, for when a vault holds several caps of one type (one `SubOUControl` per SubOU, several `UpgradeCap`s). Empty (the default) means no ID restriction. Non-empty means the cap's object ID must also be in the list (`proposal::EBorrowIdDenied`, 30); IDs never reach a cap whose type is outside the scope. Set them with `with_borrow_ids(ids)` on a config or on an `UpdateProposalConfig` payload (`Some(vector[])` clears them). The list is a set of at most 32 IDs with no duplicates; listing the same IDs in another order is no change. Changing the set follows the scope's grant rules, even when the change only narrows. A framework type's scope is fixed, but its IDs may be set. The IDs are per proposal type, so every proposal of that type sees the same list and the same threshold.
+
+Borrow IDs, like the scope, limit only `borrow_cap`, `borrow_cap_mut` and `loan_cap`. They do not limit `VAULT_EXTRACT` (`extract_cap`, `destroy_subou_control`) or `borrow_external_cap`, which takes no request. A pin keeps a type to one instance only if its handler reaches every other instance-specific cap through a borrow, or ties it to the pinned one itself. `SpinOutSubOU` does the latter: it checks that the SubOU object, its vault and the extracted `FreezeAdminCap` all belong to the SubOU the payload names, and the loaned control must be that SubOU's.
 
 ### Bypass-safe bits
 
