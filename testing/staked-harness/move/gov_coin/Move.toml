@@ -1,0 +1,9 @@
+[package]
+name = "gov_coin"
+edition = "2024"
+version = "0.0.1"
+
+[dependencies]
+
+[environments]
+testnet_stillness = "4c78adac"

@@ -1,0 +1,12 @@
+{
+  "name": "armature-staked-harness",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "run": "node src/run.mjs"
+  },
+  "dependencies": {
+    "@mysten/bcs": "^2.1.1",
+    "@mysten/sui": "^2.31.3"
+  }
+}

@@ -65,5 +65,9 @@ Pub.localnet.toml
 # TypeScript build info
 *.tsbuildinfo
 
-# Local test harnesses and gas data
-testing/
+# Local test harnesses and gas data (the staked-governance harness is committed)
+testing/*
+!testing/staked-harness/
+testing/staked-harness/node_modules/
+testing/staked-harness/.work/
+testing/staked-harness/move/**/build/
