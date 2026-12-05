@@ -26,7 +26,7 @@ The harness keeps its own `sui` client config and keystore in `.work/sui/`, so `
 | Phase | What happens |
 | --- | --- |
 | publish | Funds a deployer from the faucet and test-publishes `armature_staking`, `armature_framework` and `move/gov_coin`. |
-| create OUs | A staked OU made with `ou::create_configured`, with `init_scope` in the same PTB. CharterUpdate gets early pass, no delay and a 1-hour expiry; UpdateFreezeConfig gets no early pass, no delay and a 1-hour expiry. Also a second staked OU on the same coin. |
+| create OUs | A staked OU made with `org::create_configured`, with `init_scope` in the same PTB. CharterUpdate gets early pass, no delay and a 1-hour expiry; UpdateFreezeConfig gets no early pass, no delay and a 1-hour expiry. Also a second staked OU on the same coin, and a staked org (`org::create_org_configured`: staked top OU, Board Officers and Members SubOUs) checked for scope, governance and control wiring. |
 | fund, mint | Gas for 816 addresses and a skewed GOV distribution, 100 recipients per PTB: 5 whales, 50 mid holders, a long tail, one small delegate, one dust delegate. |
 | register delegates | 15 delegates in the OU's scope, plus one in the second OU's scope. |
 | stake | 600 stakers spread over delegates by a Zipf law at concurrency 100, then a burst of 200 at a single delegate. |

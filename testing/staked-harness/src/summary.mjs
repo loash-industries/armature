@@ -36,7 +36,7 @@ export function writeSummary(S, { resultsDir, txLog, nDelegates, nStakers, conc,
     '',
   );
   L.push(
-    `Packages: armature_staking \`${S.pkg.staking}\`, armature_framework \`${S.pkg.framework}\` (the harness branch, which adds \`ou::create_configured\`), gov_coin \`${S.pkg.gov}\`. ` +
+    `Packages: armature_staking \`${S.pkg.staking}\`, armature_framework \`${S.pkg.framework}\` (from \`feat/staked-governance\`), gov_coin \`${S.pkg.gov}\`. ` +
       `Staked OU \`${S.ou.id}\`: min_quorum 100,000 GOV, min_vote_power 1,000 GOV, min_propose_bps 200 (2%), one designated executor; CharterUpdate overridden to early pass, no delay, 1-hour expiry; UpdateFreezeConfig to no early pass, no delay, 1-hour expiry. Second staked OU on the same coin \`${S.ou2.id}\`.`,
     '',
   );

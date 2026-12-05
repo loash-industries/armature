@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05 — staked harness switches to org::create_configured and adds staked-org creation checks
+
+- The staked harness (`testing/staked-harness/src/run.mjs`) now creates its staked OUs with `org::create_configured` from PR #186; the harness-only `ou::create_configured` is gone. It also creates a full staked org with `org::create_org_configured` (a staked top OU plus Board Officers and Members SubOUs) and checks its scope, governance and control wiring on chain. `src/summary.mjs`, `README.md` and `results/summary.md` are updated. The fast run passes 24/24 checks (15 delegates, 800 stakers) in 3.1 min.
+
 ## 2026-12-05 — add testing/staked-harness localnet E2E harness for staked governance
 
 - Added `testing/staked-harness` (`src/run.mjs`, `src/lib/sui.mjs`, `src/summary.mjs`, `move/gov_coin`), a committed localnet end-to-end harness for staked governance with 15 delegates and 800 stakers by default. The fast default run (~3 min, 10 s epochs) covers publish, staked OU creation via `ou::create_configured`, funding, skewed GOV distribution, delegate registration, spread and burst staking, `add_stake`/`redelegate`/`unstake`, aging, on-chain invariant and snapshot checks, a vote burst, seven negative checks, an early-pass proposal executed in one PTB, and full unstake teardown; `--deadline` adds the 1-hour deadline/finalize/executor path on 5-minute epochs. The harness is restart-safe with on-chain reconciliation and digest-checked retries, reports per-op and per-staker-lifetime gas accounting (computation, storage, rebate, non-refundable fee, net), and writes `results/summary.md`; `.gitignore` re-includes `testing/staked-harness`.

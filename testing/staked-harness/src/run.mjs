@@ -364,7 +364,7 @@ async function createOus() {
         return tx.moveCall({ target: fw('ou', 'new_type_init'), typeArguments: [type], arguments: [tx.pure.string(key), cfg] });
       });
       const vec = tx.makeMoveVec({ type: `${S.pkg.framework}::ou::ProposalTypeInit`, elements: inits });
-      const ouId = tx.moveCall({ target: fw('ou', 'create_configured'), arguments: [init, tx.pure.string(name), tx.pure.string(''), vec] });
+      const ouId = tx.moveCall({ target: fw('org', 'create_configured'), arguments: [init, tx.pure.string(name), tx.pure.string(''), vec] });
       tx.moveCall({ target: stk('init_scope'), typeArguments: [T().gov], arguments: [tx.object(S.registryId), ouId] });
       return tx;
     }, deployer, { budget: 1_000_000_000n });
@@ -379,6 +379,66 @@ async function createOus() {
   save();
   S.ou2 ??= await mkOu('Second OU on the same coin', []);
   log(`OU ${S.ou.id}, OU2 ${S.ou2.id}`);
+  S.org ??= await mkOrg();
+  save();
+  await checkOrg();
+}
+
+/** A staked top OU with Board Officers and Members SubOUs, through org::create_org_configured. */
+async function mkOrg() {
+  const deployer = deployerKp();
+  const r = await run(() => {
+    const tx = new Transaction();
+    const init = tx.moveCall({
+      target: fw('governance', 'init_staked'),
+      typeArguments: [T().gov],
+      arguments: [tx.pure.u64(MIN_QUORUM), tx.pure.u64(MIN_VOTE_POWER), tx.pure.u16(MIN_PROPOSE_BPS), tx.pure.vector('address', [S.executor.address])],
+    });
+    const empty = () => tx.makeMoveVec({ type: `${S.pkg.framework}::ou::ProposalTypeInit`, elements: [] });
+    const ids = tx.moveCall({
+      target: fw('org', 'create_org_configured'),
+      arguments: [
+        init,
+        tx.pure.vector('address', [S.delegates[0].address]),
+        tx.pure.vector('address', [S.delegates[1].address]),
+        tx.pure.string('Staked org'),
+        tx.pure.string('Officers'),
+        tx.pure.string('Members'),
+        tx.pure.string(''),
+        tx.pure.string(''),
+        tx.pure.string(''),
+        tx.pure.address(deployer.toSuiAddress()),
+        tx.pure.address(deployer.toSuiAddress()),
+        empty(),
+        empty(),
+        empty(),
+      ],
+    });
+    tx.moveCall({ target: stk('init_scope'), typeArguments: [T().gov], arguments: [tx.object(S.registryId), ids[0]] });
+    return tx;
+  }, deployer, { budget: 2_000_000_000n });
+  record('create_org (staked top + 2 Board SubOUs) + init_scope', r);
+  const ous = createdOf(r.res, '::ou::OU');
+  const ev = (r.res.events ?? []).find((e) => e.type.endsWith('::ou::OUStakedInitialized'));
+  const top = ev?.parsedJson?.ou_id;
+  const subs = ous.map((o) => o.objectId).filter((id) => id !== top);
+  return { top, subs, vaults: createdOf(r.res, '::capability_vault::CapabilityVault').map((o) => o.objectId) };
+}
+
+async function checkOrg() {
+  if (S.checks.some((c) => c.name.startsWith('org:'))) return;
+  const top = await fields(S.org.top);
+  const gov = JSON.stringify(top.governance);
+  check('org: top OU is staked with its own ID as scope', gov.includes('Staked') && gov.includes(S.org.top.slice(2)), S.org.top);
+  let boardSubs = 0;
+  let controlled = 0;
+  for (const id of S.org.subs) {
+    const f = await fields(id);
+    if (JSON.stringify(f.governance).includes('Board')) boardSubs++;
+    if (f.controller_cap_id) controlled++;
+  }
+  check('org: Officers and Members SubOUs are Board and controlled', boardSubs === 2 && controlled === 2, `${boardSubs} Board, ${controlled} controlled`);
+  check('org: one capability vault each for top, officers and members', S.org.vaults.length === 3, `${S.org.vaults.length} vaults`);
 }
 
 async function fundAll() {
