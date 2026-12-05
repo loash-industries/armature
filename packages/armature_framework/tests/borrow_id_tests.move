@@ -9,12 +9,18 @@ module armature::borrow_id_tests;
 use armature::admin_ops;
 use armature::board_voting;
 use armature::capability_vault::{CapabilityVault, SubOUControl};
-use armature::emergency::EmergencyFreeze;
+use armature::composite::{Self, CompositeFrame};
+use armature::composite_payload::CompositePayload;
+use armature::create_subou::{Self, CreateSubOU};
+use armature::emergency::{EmergencyFreeze, FreezeAdminCap};
+use armature::external_execution;
 use armature::governance;
+use armature::lifecycle_ops;
+use armature::org;
 use armature::ou::{Self, OU};
 use armature::permissions;
-use armature::proposal;
-use armature::spin_out_subou::SpinOutSubOU;
+use armature::proposal::{Self, Proposal};
+use armature::spin_out_subou::{Self, SpinOutSubOU};
 use armature::update_proposal_config::{Self, UpdateProposalConfig};
 use std::internal;
 use std::string;
@@ -368,4 +374,463 @@ fun ids_allow_semantics() {
     assert!(proposal::ids_allow(&vector[a], a));
     assert!(!proposal::ids_allow(&vector[a], b));
     assert!(proposal::ids_allow(&vector[a, b], b));
+}
+
+// === Every mint path carries the IDs ===
+//
+// An empty list means no ID restriction, so a path that dropped the IDs would
+// widen a pinned type to every in-scope instance. Each path below runs a
+// pinned type and checks its request.
+
+/// One-member board config that passes on the proposer's vote, with no delay.
+fun quick_config(): proposal::ProposalConfig {
+    proposal::new_config(1, 8_000, 0, 604_800_000, 0, 0)
+}
+
+#[test]
+/// board_voting::ticket_from_vote on a shared proposal.
+fun ticket_from_vote_carries_ids() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let caps = setup_pinned!(&mut scenario, scope_of<CapA>(), |c| vector[c.a1]);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1000);
+    scenario.next_tx(CREATOR);
+    {
+        let ou = scenario.take_shared<OU>();
+        board_voting::submit_proposal(&ou, option::none(), Pinned {}, &clock, scenario.ctx());
+        test_scenario::return_shared(ou);
+    };
+    scenario.next_tx(CREATOR);
+    {
+        let ou = scenario.take_shared<OU>();
+        let mut prop = scenario.take_shared<Proposal<Pinned>>();
+        board_voting::vote(&mut prop, &ou, true, &clock, scenario.ctx());
+        test_scenario::return_shared(prop);
+        test_scenario::return_shared(ou);
+    };
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let freeze = scenario.take_shared_by_id<EmergencyFreeze>(ou.emergency_freeze_id());
+        let prop = scenario.take_shared<Proposal<Pinned>>();
+        let ticket = board_voting::ticket_from_vote(
+            &mut ou,
+            prop,
+            &freeze,
+            &clock,
+            scenario.ctx(),
+        );
+        assert!(ticket.ticket_request(internal::permit()).req_borrow_ids() == vector[caps.a1]);
+        ticket.discharge(internal::permit());
+        test_scenario::return_shared(freeze);
+        test_scenario::return_shared(ou);
+    };
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test]
+/// external_execution::ticket_from_cap (the bypass path).
+fun ticket_from_cap_carries_ids() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let caps = setup_pinned!(&mut scenario, scope_of<CapA>(), |c| vector[c.a1]);
+    let clock = clock::create_for_testing(scenario.ctx());
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let freeze = scenario.take_shared_by_id<EmergencyFreeze>(ou.emergency_freeze_id());
+        let cap = proposal::new_external_execution_cap_for_testing<Pinned>(
+            ou.id(),
+            scenario.ctx(),
+        );
+        let ticket = external_execution::ticket_from_cap(
+            &cap,
+            &mut ou,
+            &freeze,
+            option::none(),
+            Pinned {},
+            internal::permit(),
+            &clock,
+            scenario.ctx(),
+        );
+        assert!(ticket.ticket_request(internal::permit()).req_borrow_ids() == vector[caps.a1]);
+        ticket.discharge(internal::permit());
+        proposal::destroy_external_execution_cap_for_testing(cap);
+        test_scenario::return_shared(freeze);
+        test_scenario::return_shared(ou);
+    };
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+/// Build, submit and pass a composite whose steps `$add` puts in the frame.
+macro fun passed_composite(
+    $scenario: &mut test_scenario::Scenario,
+    $clock: &clock::Clock,
+    $add: |&mut CompositeFrame, &OU|,
+) {
+    let scenario = $scenario;
+    let clock = $clock;
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        ou.test_update_config<CompositePayload>(quick_config());
+        let mut frame = composite::new_frame(ou.id(), scenario.ctx());
+        $add(&mut frame, &ou);
+        composite::submit_composite(&ou, frame, option::none(), clock, scenario.ctx());
+        test_scenario::return_shared(ou);
+    };
+    scenario.next_tx(CREATOR);
+    {
+        let ou = scenario.take_shared<OU>();
+        let mut prop = scenario.take_shared<Proposal<CompositePayload>>();
+        board_voting::vote(&mut prop, &ou, true, clock, scenario.ctx());
+        test_scenario::return_shared(prop);
+        test_scenario::return_shared(ou);
+    };
+}
+
+/// Execute the passed single-step composite: advance its one step of type
+/// `$P` and hand the step ticket and the OU to `$f`.
+macro fun run_single_step<$P: store>(
+    $scenario: &mut test_scenario::Scenario,
+    $clock: &clock::Clock,
+    $f: |proposal::ExecutionTicket<$P>, &mut OU|,
+) {
+    let scenario = $scenario;
+    let clock = $clock;
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let freeze = scenario.take_shared_by_id<EmergencyFreeze>(ou.emergency_freeze_id());
+    let mut frame = scenario.take_shared<CompositeFrame>();
+    let prop = scenario.take_shared<Proposal<CompositePayload>>();
+    let ticket = board_voting::ticket_from_vote(&mut ou, prop, &freeze, clock, scenario.ctx());
+    let pipeline = composite::begin_pipeline(&ou, &frame, ticket);
+    let (step, pipeline) = composite::advance_step<$P>(
+        &mut ou,
+        &mut frame,
+        pipeline,
+        &freeze,
+        clock,
+    );
+    $f(step, &mut ou);
+    composite::finalize_pipeline(pipeline);
+    test_scenario::return_shared(frame);
+    test_scenario::return_shared(freeze);
+    test_scenario::return_shared(ou);
+}
+
+#[test]
+/// composite::advance_step.
+fun composite_step_carries_ids() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let caps = setup_pinned!(&mut scenario, scope_of<CapA>(), |c| vector[c.a1]);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1000);
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let config = ou.type_config_by_name(&pinned_name()).with_composable_allowed(true);
+        ou.test_update_config<Pinned>(config);
+        test_scenario::return_shared(ou);
+    };
+    passed_composite!(&mut scenario, &clock, |frame, ou| composite::add_step(frame, ou, Pinned {}));
+    run_single_step!<Pinned>(&mut scenario, &clock, |step, _ou| {
+        assert!(step.ticket_request(internal::permit()).req_borrow_ids() == vector[caps.a1]);
+        step.discharge(internal::permit());
+    });
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+// === A composite cannot change the IDs ===
+
+#[test]
+/// An UpdateProposalConfig step that restates the target's IDs when the frame
+/// is built must not write them back at execution: a standalone vote that
+/// moved the pin in between stands.
+fun composite_step_does_not_revert_a_later_pin() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let caps = setup_pinned!(&mut scenario, scope_of<CapA>(), |c| vector[c.a1]);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1000);
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let config = ou.type_config<UpdateProposalConfig>().with_composable_allowed(true);
+        ou.test_update_config<UpdateProposalConfig>(config);
+        test_scenario::return_shared(ou);
+    };
+    passed_composite!(&mut scenario, &clock, |frame, ou| {
+        let payload = update_proposal_config::new(
+            b"Pinned".to_ascii_string(),
+            option::none(),
+            option::none(),
+            option::none(),
+            option::some(1_209_600_000),
+            option::none(),
+            option::none(),
+            option::none(),
+        ).with_borrow_ids(vector[caps.a1]);
+        composite::add_update_proposal_config_step(frame, ou, payload);
+    });
+    // A standalone vote moves the pin to a2 before the composite executes.
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let config = ou.type_config_by_name(&pinned_name()).with_borrow_ids(vector[caps.a2]);
+        ou.test_update_config<Pinned>(config);
+        test_scenario::return_shared(ou);
+    };
+    run_single_step!<UpdateProposalConfig>(&mut scenario, &clock, |step, ou| {
+        admin_ops::execute_update_proposal_config(ou, step);
+        let config = ou.type_config_by_name(&pinned_name());
+        assert!(config.expiry_ms() == 1_209_600_000);
+        assert!(config.borrow_ids() == vector[caps.a2]);
+    });
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test]
+/// A step may restate the IDs in another order: that is no change.
+fun composite_step_may_restate_ids_in_any_order() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let caps = setup_pinned!(&mut scenario, scope_of<CapA>(), |c| vector[c.a1, c.a2]);
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let config = ou.type_config<UpdateProposalConfig>().with_composable_allowed(true);
+    ou.test_update_config<UpdateProposalConfig>(config);
+    let mut frame = composite::new_frame(ou.id(), scenario.ctx());
+    let payload = update_proposal_config::new(
+        b"Pinned".to_ascii_string(),
+        option::none(),
+        option::none(),
+        option::none(),
+        option::some(1_209_600_000),
+        option::none(),
+        option::none(),
+        option::none(),
+    ).with_borrow_ids(vector[caps.a2, caps.a1]);
+    composite::add_update_proposal_config_step(&mut frame, &ou, payload);
+    transfer::public_transfer(frame, CREATOR);
+    test_scenario::return_shared(ou);
+    scenario.end();
+}
+
+// === The IDs are a set ===
+
+#[test]
+/// A non-meta TYPE_ADMIN reconfigure that lists the same IDs in another
+/// order changes nothing it needs a meta-type for.
+fun reordered_ids_need_no_meta_type() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let caps = setup_pinned!(&mut scenario, scope_of<CapA>(), |c| vector[c.a1, c.a2]);
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let req = admin_req<Other>(&ou);
+    let config = ou.type_config_by_name(&pinned_name()).with_borrow_ids(vector[caps.a2, caps.a1]);
+    ou.update_proposal_config(pinned_name(), config, &req);
+    proposal::consume_execution_request_for_testing(req);
+    test_scenario::return_shared(ou);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = proposal::EDuplicateBorrowId)]
+fun duplicate_ids_abort() {
+    let a = object::id_from_address(@0x1);
+    proposal::new_config(1, 8_000, 0, 604_800_000, 0, 0).with_borrow_ids(vector[a, a]);
+}
+
+#[test]
+fun max_ids_accepted() {
+    let mut ids = vector[];
+    let mut i = 0;
+    while (i < proposal::max_borrow_ids()) {
+        ids.push_back(object::id_from_address(sui::address::from_u256((i + 1) as u256)));
+        i = i + 1;
+    };
+    let config = proposal::new_config(1, 8_000, 0, 604_800_000, 0, 0).with_borrow_ids(ids);
+    assert!(config.borrow_ids().length() == proposal::max_borrow_ids());
+}
+
+#[test, expected_failure(abort_code = proposal::ETooManyBorrowIds)]
+fun too_many_ids_abort() {
+    let mut ids = vector[];
+    let mut i = 0;
+    while (i <= proposal::max_borrow_ids()) {
+        ids.push_back(object::id_from_address(sui::address::from_u256((i + 1) as u256)));
+        i = i + 1;
+    };
+    proposal::new_config(1, 8_000, 0, 604_800_000, 0, 0).with_borrow_ids(ids);
+}
+
+#[test]
+fun same_borrow_ids_semantics() {
+    let a = object::id_from_address(@0x1);
+    let b = object::id_from_address(@0x2);
+    assert!(proposal::same_borrow_ids(&vector[], &vector[]));
+    assert!(proposal::same_borrow_ids(&vector[a, b], &vector[b, a]));
+    assert!(!proposal::same_borrow_ids(&vector[a], &vector[a, b]));
+    assert!(!proposal::same_borrow_ids(&vector[a, b], &vector[a]));
+    assert!(!proposal::same_borrow_ids(&vector[], &vector[a]));
+}
+
+// === Pinning SpinOutSubOU ===
+
+/// A SubOU the parent created: its ID, its SubOUControl and FreezeAdminCap.
+public struct Child has copy, drop { subou_id: ID, control: ID, freeze_cap: ID }
+
+/// The parent OU (from `create_ou`) creates a SubOU through CreateSubOU.
+fun create_child(scenario: &mut test_scenario::Scenario, clock: &clock::Clock): Child {
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let mut vault = scenario.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
+    let freeze = scenario.take_shared_by_id<EmergencyFreeze>(ou.emergency_freeze_id());
+    let controls_before = vault.ids_for_type<SubOUControl>();
+    let freezes_before = vault.ids_for_type<FreezeAdminCap>();
+    let ticket = board_voting::submit_vote_execute<CreateSubOU>(
+        &mut ou,
+        option::none(),
+        create_subou::new(string::utf8(b"Child"), vector[CREATOR], string::utf8(b"")),
+        &freeze,
+        clock,
+        scenario.ctx(),
+    );
+    lifecycle_ops::execute_create_subou(&mut vault, ticket, scenario.ctx());
+    let control = new_id(&vault.ids_for_type<SubOUControl>(), &controls_before);
+    let freeze_cap = new_id(&vault.ids_for_type<FreezeAdminCap>(), &freezes_before);
+    let req = proposal::new_privileged_request_for_testing<Other>(ou.id(), fake_id());
+    let cap: &SubOUControl = vault.borrow_cap(control, &req);
+    let subou_id = cap.subou_id();
+    proposal::consume_execution_request_for_testing(req);
+    test_scenario::return_shared(freeze);
+    test_scenario::return_shared(vault);
+    test_scenario::return_shared(ou);
+    Child { subou_id, control, freeze_cap }
+}
+
+/// The one ID in `after` that is not in `before`.
+fun new_id(after: &vector<ID>, before: &vector<ID>): ID {
+    let fresh = (*after).filter!(|id| !before.contains(id));
+    assert!(fresh.length() == 1);
+    fresh[0]
+}
+
+/// A parent OU with two SubOUs, and SpinOutSubOU pinned to the first one's
+/// control. Returns (parent_id, first, second).
+fun setup_two_children(
+    scenario: &mut test_scenario::Scenario,
+    clock: &clock::Clock,
+): (ID, Child, Child) {
+    create_ou(scenario);
+    scenario.next_tx(CREATOR);
+    let parent_id;
+    {
+        let mut ou = scenario.take_shared<OU>();
+        parent_id = ou.id();
+        ou.test_enable_type<CreateSubOU>(b"CreateSubOU".to_ascii_string(), quick_config());
+        ou.test_enable_type<SpinOutSubOU>(b"SpinOutSubOU".to_ascii_string(), quick_config());
+        test_scenario::return_shared(ou);
+    };
+    let first = create_child(scenario, clock);
+    let second = create_child(scenario, clock);
+    let control = first.control;
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared_by_id<OU>(parent_id);
+        let spin = type_name::with_defining_ids<SpinOutSubOU>();
+        let config = ou.type_config_by_name(&spin).with_borrow_ids(vector[control]);
+        ou.test_update_config<SpinOutSubOU>(config);
+        test_scenario::return_shared(ou);
+    };
+    (parent_id, first, second)
+}
+
+/// Vote and execute SpinOutSubOU on the parent for `child`.
+fun spin_out(
+    scenario: &mut test_scenario::Scenario,
+    clock: &clock::Clock,
+    parent_id: ID,
+    child: Child,
+) {
+    let Child { subou_id, control, freeze_cap } = child;
+    scenario.next_tx(CREATOR);
+    let mut parent = scenario.take_shared_by_id<OU>(parent_id);
+    let freeze = scenario.take_shared_by_id<EmergencyFreeze>(parent.emergency_freeze_id());
+    let mut vault = scenario.take_shared_by_id<CapabilityVault>(parent.capability_vault_id());
+    let mut subou = scenario.take_shared_by_id<OU>(subou_id);
+    let mut subou_vault = scenario.take_shared_by_id<CapabilityVault>(subou.capability_vault_id());
+    let config = proposal::new_config(5_000, 8_000, 0, 604_800_000, 0, 0);
+    let ticket = board_voting::submit_vote_execute<SpinOutSubOU>(
+        &mut parent,
+        option::none(),
+        spin_out_subou::new(subou_id, control, freeze_cap, config, config, config),
+        &freeze,
+        clock,
+        scenario.ctx(),
+    );
+    lifecycle_ops::execute_spin_out_subou(
+        &mut vault,
+        &mut subou_vault,
+        &mut subou,
+        ticket,
+        scenario.ctx(),
+    );
+    assert!(subou.controller_cap_id().is_none());
+    test_scenario::return_shared(subou_vault);
+    test_scenario::return_shared(subou);
+    test_scenario::return_shared(vault);
+    test_scenario::return_shared(freeze);
+    test_scenario::return_shared(parent);
+}
+
+#[test]
+/// SpinOutSubOU pinned to one SubOUControl spins that SubOU out.
+fun pinned_spin_out_reaches_its_control() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1000);
+    let (parent_id, first, _) = setup_two_children(&mut scenario, &clock);
+    spin_out(&mut scenario, &clock, parent_id, first);
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = proposal::EBorrowIdDenied)]
+/// SpinOutSubOU pinned to one SubOUControl cannot spin out another SubOU.
+fun pinned_spin_out_cannot_reach_another_control() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1000);
+    let (parent_id, _, second) = setup_two_children(&mut scenario, &clock);
+    spin_out(&mut scenario, &clock, parent_id, second);
+    abort 0
+}
+
+#[test]
+/// An org constructor override may pin SpinOutSubOU (not seeded by default,
+/// so the override's config is stored as given).
+fun constructor_override_pins_spin_out() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let control = fake_id();
+    let ou_id = org::create_configured(
+        &governance::init_board(vector[CREATOR]),
+        string::utf8(b"OU"),
+        string::utf8(b""),
+        vector[
+            ou::new_type_init<SpinOutSubOU>(
+                b"SpinOutSubOU".to_ascii_string(),
+                quick_config().with_borrow_ids(vector[control]),
+            ),
+        ],
+        scenario.ctx(),
+    );
+    scenario.next_tx(CREATOR);
+    let ou = scenario.take_shared_by_id<OU>(ou_id);
+    let stored = ou.type_config<SpinOutSubOU>();
+    assert!(stored.borrow_ids() == vector[control]);
+    assert!(stored.borrow_scope() == scope_of<SubOUControl>());
+    test_scenario::return_shared(ou);
+    scenario.end();
 }

@@ -85,6 +85,17 @@ public fun with_borrow_ids(mut self: UpdateProposalConfig, ids: vector<ID>): Upd
     self
 }
 
+/// Drop the permission, borrow-scope and borrow-ID fields, so executing the
+/// payload leaves the target's grant unchanged. composite stores its
+/// UpdateProposalConfig steps this way (see
+/// `composite::add_update_proposal_config_step`).
+public(package) fun without_grant(mut self: UpdateProposalConfig): UpdateProposalConfig {
+    self.permissions = option::none();
+    self.borrow_scope = option::none();
+    self.borrow_ids = option::none();
+    self
+}
+
 // === Accessors ===
 
 public fun target_type_key(self: &UpdateProposalConfig): std::ascii::String { self.target_type_key }

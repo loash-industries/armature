@@ -61,8 +61,16 @@ const ENoReceipt: u64 = 29;
 /// The cap type is in the request's `borrow_scope`, but its `borrow_ids` is
 /// non-empty and does not name this cap, and the request is not privileged.
 const EBorrowIdDenied: u64 = 30;
+/// `with_borrow_ids` given more than MAX_BORROW_IDS IDs.
+const ETooManyBorrowIds: u64 = 31;
+/// `with_borrow_ids` given the same ID twice.
+const EDuplicateBorrowId: u64 = 32;
 
 // === Constants ===
+
+/// Most capability IDs one type's `borrow_ids` may name. Every borrow scans
+/// the list and every request copies it, so it stays short.
+const MAX_BORROW_IDS: u64 = 32;
 
 const MIN_EXPIRY_MS: u64 = 3_600_000; // 1 hour
 /// Epochs after its snapshot that a staked proposal still takes votes. Must
@@ -107,6 +115,15 @@ public struct ProposalConfig has copy, drop, store {
     /// means no ID restriction: any cap whose type is in `borrow_scope`.
     /// Non-empty pins the type to these instances, for example one
     /// SubOUControl among several, which a type scope cannot tell apart.
+    borrow_ids: vector<ID>,
+}
+
+/// The powers a request carries from its type's slot: permission bits,
+/// borrow scope and borrow IDs (see ProposalConfig). The mint functions take
+/// one Grant so a new grant field is added in one place.
+public struct Grant has copy, drop {
+    permissions: u64,
+    borrow_scope: vector<TypeName>,
     borrow_ids: vector<ID>,
 }
 
@@ -416,11 +433,46 @@ public fun ids_allow(ids: &vector<ID>, cap_id: ID): bool {
 }
 
 /// Return a copy of this config with its borrow IDs replaced by `ids`.
-/// Building a config grants nothing: the OU checks who may write one when it
-/// is stored, and treats any change to the IDs like a borrow-scope change.
+/// Aborts with ETooManyBorrowIds past MAX_BORROW_IDS and with
+/// EDuplicateBorrowId if an ID repeats. Building a config grants nothing: the
+/// OU checks who may write one when it is stored, and treats any change to
+/// the set of IDs like a borrow-scope change.
 public fun with_borrow_ids(mut self: ProposalConfig, ids: vector<ID>): ProposalConfig {
+    let n = ids.length();
+    assert!(n <= MAX_BORROW_IDS, ETooManyBorrowIds);
+    let mut i = 0;
+    while (i < n) {
+        let mut j = i + 1;
+        while (j < n) {
+            assert!(ids[i] != ids[j], EDuplicateBorrowId);
+            j = j + 1;
+        };
+        i = i + 1;
+    };
     self.borrow_ids = ids;
     self
+}
+
+public fun max_borrow_ids(): u64 { MAX_BORROW_IDS }
+
+/// Whether `a` and `b` name the same set of IDs, in any order.
+public fun same_borrow_ids(a: &vector<ID>, b: &vector<ID>): bool {
+    a.all!(|id| b.contains(id)) && b.all!(|id| a.contains(id))
+}
+
+/// This config's grant: the powers a request of its type carries.
+public(package) fun grant(self: &ProposalConfig): Grant {
+    Grant {
+        permissions: self.permissions,
+        borrow_scope: self.borrow_scope,
+        borrow_ids: self.borrow_ids,
+    }
+}
+
+/// The empty grant: no bits, no scope, no IDs (a controller override, whose
+/// type may have no slot).
+public(package) fun no_grant(): Grant {
+    Grant { permissions: 0, borrow_scope: vector[], borrow_ids: vector[] }
 }
 
 /// Whether a proposal with these weights passes: votes cast meet `quorum` of
@@ -961,8 +1013,8 @@ fun execution_deadline_ms<P: store>(self: &Proposal<P>): u64 {
 // === Lifecycle: execute ===
 
 /// Execute a passed proposal and delete it. Returns the payload alongside an
-/// ExecutionRequest hot potato carrying `permissions` (the type's current
-/// slot bits); the storage rebate goes to the transaction's
+/// ExecutionRequest hot potato carrying `grant` (the type's current slot
+/// grant); the storage rebate goes to the transaction's
 /// gas payer. The executor must be a current board member (`execute`), or
 /// pass the caller's eligibility check (`execute_eligible`). Checks the
 /// execution window (see `execution_deadline_ms`) and cooldown (time since
@@ -973,9 +1025,7 @@ public(package) fun execute<P: store>(
     governance: &GovernanceConfig,
     last_executed_at_ms: Option<u64>,
     execution_paused: bool,
-    permissions: u64,
-    borrow_scope: vector<TypeName>,
-    borrow_ids: vector<ID>,
+    grant: Grant,
     min_version: u64,
     clock: &Clock,
     ctx: &TxContext,
@@ -986,9 +1036,7 @@ public(package) fun execute<P: store>(
         eligible,
         last_executed_at_ms,
         execution_paused,
-        permissions,
-        borrow_scope,
-        borrow_ids,
+        grant,
         min_version,
         clock,
         ctx,
@@ -1002,9 +1050,7 @@ public(package) fun execute_eligible<P: store>(
     executor_eligible: bool,
     last_executed_at_ms: Option<u64>,
     execution_paused: bool,
-    permissions: u64,
-    borrow_scope: vector<TypeName>,
-    borrow_ids: vector<ID>,
+    grant: Grant,
     min_version: u64,
     clock: &Clock,
     ctx: &TxContext,
@@ -1049,9 +1095,9 @@ public(package) fun execute_eligible<P: store>(
         ExecutionRequest<P> {
             ou_id,
             proposal_id,
-            permissions,
-            borrow_scope,
-            borrow_ids,
+            permissions: grant.permissions,
+            borrow_scope: grant.borrow_scope,
+            borrow_ids: grant.borrow_ids,
             privileged: false,
             min_version: version::raised(min_version),
         },
@@ -1131,8 +1177,8 @@ public(package) fun execute_single_vote<P: store>(
 /// and ProposalExecuted; there is no vote, so no VoteCast or ProposalPassed.
 /// The payload is only serialised into the event; the caller keeps it.
 ///
-/// `permissions` and `borrow_scope` are the type's slot bits and scope (0 and
-/// empty for a controller override, whose type may have no slot). `privileged`
+/// `grant` is the type's slot grant (`no_grant()` for a controller override,
+/// whose type may have no slot). `privileged`
 /// marks a controller override: only controller::privileged_submit passes
 /// true. The bypass path passes false, so a bypass request is held to the
 /// bits and scope its type holds like any other.
@@ -1142,9 +1188,7 @@ public(package) fun privileged_execute<P: store>(
     proposer: address,
     metadata_ipfs: Option<String>,
     payload: &P,
-    permissions: u64,
-    borrow_scope: vector<TypeName>,
-    borrow_ids: vector<ID>,
+    grant: Grant,
     privileged: bool,
     min_version: u64,
     ctx: &mut TxContext,
@@ -1159,9 +1203,9 @@ public(package) fun privileged_execute<P: store>(
     ExecutionRequest {
         ou_id,
         proposal_id,
-        permissions,
-        borrow_scope,
-        borrow_ids,
+        permissions: grant.permissions,
+        borrow_scope: grant.borrow_scope,
+        borrow_ids: grant.borrow_ids,
         privileged,
         min_version: version::raised(min_version),
     }
@@ -1222,14 +1266,6 @@ public fun req_borrow_scope<P>(self: &ExecutionRequest<P>): vector<TypeName> {
     self.borrow_scope
 }
 
-/// Whether this request may borrow some capability of type `cap`: it is
-/// privileged, or `cap` is in its borrow scope. Ignores `borrow_ids`; use
-/// `req_may_borrow_id` for a specific cap. Checked in addition to
-/// VAULT_BORROW, never instead of it.
-public fun req_may_borrow<P>(self: &ExecutionRequest<P>, cap: &TypeName): bool {
-    self.privileged || self.borrow_scope.contains(cap)
-}
-
 /// The capability IDs this request may borrow or loan; empty means any cap
 /// its `borrow_scope` admits (see ExecutionRequest).
 public fun req_borrow_ids<P>(self: &ExecutionRequest<P>): vector<ID> {
@@ -1250,9 +1286,9 @@ public fun req_may_borrow_id<P>(self: &ExecutionRequest<P>, cap: &TypeName, cap_
 /// the borrow IDs exclude `cap_id`. The vault's borrow and loan functions
 /// call this after `assert_permitted(VAULT_BORROW)`.
 public fun assert_may_borrow<P>(self: &ExecutionRequest<P>, cap: &TypeName, cap_id: ID) {
-    if (self.privileged) return;
+    if (self.req_may_borrow_id(cap, cap_id)) return;
     assert!(self.borrow_scope.contains(cap), EBorrowScopeDenied);
-    assert!(ids_allow(&self.borrow_ids, cap_id), EBorrowIdDenied);
+    abort EBorrowIdDenied
 }
 
 /// Consume the execution request. Framework-internal only.
@@ -1420,23 +1456,21 @@ public(package) fun new_ticket_standalone<P: store>(
     }
 }
 
-/// Called by composite::advance_step with the step type's slot bits and scope.
+/// Called by composite::advance_step with the step type's slot grant.
 public(package) fun new_ticket_composite<P>(
     ou_id: ID,
     composite_proposal_id: ID,
     payload: P,
-    permissions: u64,
-    borrow_scope: vector<TypeName>,
-    borrow_ids: vector<ID>,
+    grant: Grant,
     min_version: u64,
 ): ExecutionTicket<P> {
     ExecutionTicket {
         request: ExecutionRequest {
             ou_id,
             proposal_id: composite_proposal_id,
-            permissions,
-            borrow_scope,
-            borrow_ids,
+            permissions: grant.permissions,
+            borrow_scope: grant.borrow_scope,
+            borrow_ids: grant.borrow_ids,
             privileged: false,
             min_version: version::raised(min_version),
         },
