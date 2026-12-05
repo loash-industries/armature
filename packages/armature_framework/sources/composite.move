@@ -197,8 +197,13 @@ public fun add_enable_proposal_type_step(
 /// add_step for an UpdateProposalConfig step. Aborts with EGrantInComposite if
 /// the payload would change the target type's permission bits, borrow scope
 /// or borrow IDs, and with ETargetNotEnabled if it sets any of them for a
-/// display key no type carries. A step that leaves all three alone composes
-/// as before.
+/// display key no type carries. Borrow IDs compare as a set, in any order.
+/// A step that leaves all three alone composes as before.
+///
+/// The step is stored without its grant fields (`without_grant`), so when it
+/// executes it leaves the target's grant as it is then. Storing an equal
+/// value would write it back at execution and undo any grant a standalone
+/// vote made between building the frame and executing it.
 public fun add_update_proposal_config_step(
     frame: &mut CompositeFrame,
     ou: &OU,
@@ -213,17 +218,15 @@ public fun add_update_proposal_config_step(
         let target = ou.type_for_display_key(&payload.target_type_key());
         assert!(target.is_some(), ETargetNotEnabled);
         let current = ou.type_config_by_name(target.borrow());
-        if (bits.is_some()) {
-            assert!(bits.destroy_some() == current.permissions(), EGrantInComposite);
-        };
-        if (scope.is_some()) {
-            assert!(scope.destroy_some() == current.borrow_scope(), EGrantInComposite);
-        };
-        if (ids.is_some()) {
-            assert!(ids.destroy_some() == current.borrow_ids(), EGrantInComposite);
-        };
+        assert!(
+            (bits.is_none() || bits.destroy_some() == current.permissions())
+                && (scope.is_none() || scope.destroy_some() == current.borrow_scope())
+                && (ids.is_none()
+                    || proposal::same_borrow_ids(&ids.destroy_some(), &current.borrow_ids())),
+            EGrantInComposite,
+        );
     };
-    add_step_unchecked(frame, ou, payload);
+    add_step_unchecked(frame, ou, payload.without_grant());
 }
 
 #[allow(lint(share_owned))]
@@ -457,9 +460,7 @@ public fun advance_step<P: store>(
         pipeline.ou_id,
         pipeline.composite_proposal_id,
         payload,
-        step_config.permissions(),
-        step_config.borrow_scope(),
-        step_config.borrow_ids(),
+        step_config.grant(),
         step_floor,
     );
 

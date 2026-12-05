@@ -37,7 +37,6 @@ ALLOWED = {
     ("proposal", "req_has_permission"): "the check itself",
     ("proposal", "assert_permitted"): "the check itself",
     ("proposal", "req_borrow_scope"): "accessor",
-    ("proposal", "req_may_borrow"): "the check itself",
     ("proposal", "assert_may_borrow"): "the check itself",
     ("proposal", "with_borrow_scope_for_testing"): "test only",
     ("proposal", "req_borrow_ids"): "accessor",

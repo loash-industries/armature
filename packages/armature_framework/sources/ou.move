@@ -1050,6 +1050,7 @@ public fun staked_admin_min_execution_delay_ms(): u64 { STAKED_ADMIN_MIN_EXECUTI
 /// (EGrantFloorNotMet): the vote that grants a power is held to at least that
 /// power's floor. A scope or borrow-ID change counts as a VAULT_BORROW grant
 /// for the floor, whether it widens or narrows (clearing the IDs widens).
+/// Borrow IDs compare as a set: reordering them is no change.
 /// All three meta-types sit at the 80% floor today, so this holds by
 /// construction; the check keeps it true if a floor is ever lowered.
 ///
@@ -1063,7 +1064,7 @@ fun assert_may_change_permissions<P>(
     new_ids: &vector<ID>,
     req: &ExecutionRequest<P>,
 ) {
-    let scope_changed = old_scope != new_scope || old_ids != new_ids;
+    let scope_changed = old_scope != new_scope || !proposal::same_borrow_ids(old_ids, new_ids);
     if ((old == new && !scope_changed) || req.req_is_privileged()) return;
     let granter = type_name_of<P>();
     assert!(
