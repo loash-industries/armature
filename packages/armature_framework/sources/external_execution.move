@@ -366,6 +366,7 @@ fun ticket_from_cap_core<P: store>(
         &payload,
         ou.type_config_by_name(&name).permissions(),
         ou.type_config_by_name(&name).borrow_scope(),
+        ou.type_config_by_name(&name).borrow_ids(),
         false,
         ou.min_version(),
         ctx,

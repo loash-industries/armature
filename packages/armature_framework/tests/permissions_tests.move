@@ -609,6 +609,33 @@ fun composite_enable_step_with_scope_aborts() {
 }
 
 #[test, expected_failure(abort_code = composite::EGrantInComposite)]
+/// Borrow IDs are a grant too: an EnableProposalType step may not carry them.
+fun composite_enable_step_with_borrow_ids_aborts() {
+    with_ou!(|ou| {
+        let mut frame = composite::new_frame(ou.id(), &mut tx_context::dummy());
+        let payload = enable_proposal_type::new(
+            b"Target".to_ascii_string(),
+            type_name::with_defining_ids<Target>(),
+            config_at(5_000, 0).with_borrow_ids(vector[object::id_from_address(@0x1)]),
+        );
+        composite::add_enable_proposal_type_step(&mut frame, ou, payload);
+        abort 0
+    });
+}
+
+#[test, expected_failure(abort_code = composite::EGrantInComposite)]
+/// An UpdateProposalConfig step may not change the target's borrow IDs.
+fun composite_update_step_changing_borrow_ids_aborts() {
+    with_ou!(|ou| {
+        make_update_config_composable(ou);
+        let mut frame = composite::new_frame(ou.id(), &mut tx_context::dummy());
+        let payload = update_payload().with_borrow_ids(vector[object::id_from_address(@0x1)]);
+        composite::add_update_proposal_config_step(&mut frame, ou, payload);
+        abort 0
+    });
+}
+
+#[test, expected_failure(abort_code = composite::EGrantInComposite)]
 /// An UpdateProposalConfig step may not change the target's borrow scope.
 fun composite_update_step_changing_scope_aborts() {
     with_ou!(|ou| {

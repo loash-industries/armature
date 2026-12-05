@@ -183,8 +183,8 @@ public fun add_step<P: store>(frame: &mut CompositeFrame, ou: &OU, payload: P) {
 }
 
 /// add_step for an EnableProposalType step. Aborts with EGrantInComposite if
-/// the new type's config holds any permission bits or a borrow scope: grant
-/// them with a standalone vote instead.
+/// the new type's config holds any permission bits, a borrow scope or borrow
+/// IDs: grant them with a standalone vote instead.
 public fun add_enable_proposal_type_step(
     frame: &mut CompositeFrame,
     ou: &OU,
@@ -194,13 +194,15 @@ public fun add_enable_proposal_type_step(
     ou.check_version();
     assert!(payload.config().permissions() == 0, EGrantInComposite);
     assert!(payload.config().borrow_scope().is_empty(), EGrantInComposite);
+    assert!(payload.config().borrow_ids().is_empty(), EGrantInComposite);
     add_step_unchecked(frame, ou, payload);
 }
 
 /// add_step for an UpdateProposalConfig step. Aborts with EGrantInComposite if
-/// the payload would change the target type's permission bits or borrow
-/// scope, and with ETargetNotEnabled if it sets either for a display key no
-/// type carries. A step that leaves both alone composes as before.
+/// the payload would change the target type's permission bits, borrow scope
+/// or borrow IDs, and with ETargetNotEnabled if it sets any of them for a
+/// display key no type carries. A step that leaves all three alone composes
+/// as before.
 public fun add_update_proposal_config_step(
     frame: &mut CompositeFrame,
     ou: &OU,
@@ -210,7 +212,8 @@ public fun add_update_proposal_config_step(
     ou.check_version();
     let bits = payload.permissions();
     let scope = payload.borrow_scope();
-    if (bits.is_some() || scope.is_some()) {
+    let ids = payload.borrow_ids();
+    if (bits.is_some() || scope.is_some() || ids.is_some()) {
         let target = ou.type_for_display_key(&payload.target_type_key());
         assert!(target.is_some(), ETargetNotEnabled);
         let current = ou.type_config_by_name(target.borrow());
@@ -219,6 +222,9 @@ public fun add_update_proposal_config_step(
         };
         if (scope.is_some()) {
             assert!(scope.destroy_some() == current.borrow_scope(), EGrantInComposite);
+        };
+        if (ids.is_some()) {
+            assert!(ids.destroy_some() == current.borrow_ids(), EGrantInComposite);
         };
     };
     add_step_unchecked(frame, ou, payload);
@@ -466,6 +472,7 @@ public fun advance_step<P: store>(
         payload,
         step_config.permissions(),
         step_config.borrow_scope(),
+        step_config.borrow_ids(),
         step_floor,
     );
 
