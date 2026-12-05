@@ -8,7 +8,7 @@ New package `armature_staking` (module `staking`): `Stake<T>` (owned, `key` only
 
 Tests: `tests/staked_voting_tests.move` (60, the doc's framework verification list: snapshot weights, double votes, redelegation and late stake, coin and scope checks, `min_quorum`, deadline and `finalize`, early pass at exactly the threshold, composites, executors, expiry, receipts, floors, the 32% bypass floor, Board entry points, SpawnOU scope), `tests/version_gate_tests_staked.move` (13 `_retired` tests), and `ou::set_staked_params` denial and grant tests. Five Board `_retired` tests take a module suffix now that `submit_proposal`, `vote`, `ticket_from_vote(_readonly)` and `submit_composite` are gated in two modules. `armature_framework` 657/657, `armature_proposals` 164/164, `armature_world_bridge` 20/20, `armature_external_type_tests` 18/18.
 
-Docs: new `docs/staked-governance.md`; `docs/proposal-types.md` (`SetStakedParams`, staked rules), `docs/version-gating.md` (staked gating, staking package outside the gate) and `docs/package-boundaries.md` updated. Design: https://claude.ai/artifact/8DGHcbopXUkLSfAvpQbsqn
+Docs: new `docs/staked-governance.md`; `docs/proposal-types.md` (`SetStakedParams`, staked rules), `docs/version-gating.md` (staked gating, staking package outside the gate) and `docs/package-boundaries.md` updated. CI also format-checks `armature_staking` (it already builds and tests every package). Design: https://claude.ai/artifact/8DGHcbopXUkLSfAvpQbsqn
 
 ## 2026-11-22 — version-gating fixes from the PR #184 security audit (ARMATURE-47)
 
