@@ -147,6 +147,15 @@ fun update_proposal_config_needs_type_admin() {
     });
 }
 
+#[test, expected_failure(abort_code = proposal::EPermissionDenied)]
+fun set_staked_params_needs_type_admin() {
+    run!(|ou, _, _, _, _, _| {
+        let r = all_but(ou, permissions::type_admin());
+        ou.set_staked_params(1, 1, 1, vector[], &r);
+        abort 0
+    });
+}
+
 // === ou: lifecycle ===
 
 #[test, expected_failure(abort_code = proposal::EPermissionDenied)]
