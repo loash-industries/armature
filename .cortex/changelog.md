@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05 — fix(framework): bind SpinOutSubOU's SubOU and FreezeAdminCap to payload.subou_id
+
+- Fixed `execute_spin_out_subou` in `packages/armature_framework/sources/handlers/lifecycle_ops.move`: the FreezeAdminCap extracted via VAULT_EXTRACT was not checked against the payload, so a SpinOutSubOU pinned to one SubOUControl could move another SubOU's FreezeAdminCap into the spun-out SubOU, or spin out one SubOU while handing a different, still-controlled SubOU its own cap. The SubOU object and FreezeAdminCap are now tied to `payload.subou_id`, with new lifecycle_ops errors `ESubOUMismatch` (11) and `EFreezeCapMismatch` (12). Added two regression tests in `packages/armature_framework/tests/borrow_id_tests.move` and documented in `docs/proposal-types.md` that borrow IDs gate only borrow/borrow_mut/loan, not VAULT_EXTRACT or borrow_external_cap.
+
 ## 2026-12-05 — borrow-ID review fixes: grant-free composite steps, ID-set rules, and package-only proposal::Grant
 
 - Stored composite `UpdateProposalConfig` steps without their grant fields (`update_proposal_config::without_grant` in `sources/types/update_proposal_config.move`), so executing a composite step can no longer write back a stale permission/scope/ID value and undo a standalone grant made after the frame was built. Removed the public type-only `proposal::req_may_borrow` (it ignored borrow_ids); `req_may_borrow_id` is now the only check and `assert_may_borrow` delegates to it — removing a public fn requires a fresh cycle-8 publish.

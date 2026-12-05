@@ -778,6 +778,8 @@ fun spin_out(
         scenario.ctx(),
     );
     assert!(subou.controller_cap_id().is_none());
+    assert!(subou_vault.contains(freeze_cap));
+    assert!(!vault.contains(freeze_cap));
     test_scenario::return_shared(subou_vault);
     test_scenario::return_shared(subou);
     test_scenario::return_shared(vault);
@@ -805,6 +807,71 @@ fun pinned_spin_out_cannot_reach_another_control() {
     clock.set_for_testing(1000);
     let (parent_id, _, second) = setup_two_children(&mut scenario, &clock);
     spin_out(&mut scenario, &clock, parent_id, second);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = lifecycle_ops::EFreezeCapMismatch)]
+/// SpinOutSubOU pinned to the first SubOU's control cannot hand the second
+/// SubOU's FreezeAdminCap to the first: the cap is extracted with
+/// VAULT_EXTRACT, which the pin does not limit, so the handler checks whose
+/// cap it is.
+fun pinned_spin_out_cannot_take_another_freeze_cap() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1000);
+    let (parent_id, first, second) = setup_two_children(&mut scenario, &clock);
+    let crafted = Child {
+        subou_id: first.subou_id,
+        control: first.control,
+        freeze_cap: second.freeze_cap,
+    };
+    spin_out(&mut scenario, &clock, parent_id, crafted);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = lifecycle_ops::ESubOUMismatch)]
+/// The SubOU object must be the payload's `subou_id`. Otherwise the pinned
+/// control spins out the first SubOU while the payload, vault and
+/// FreezeAdminCap name the second, which receives its own FreezeAdminCap
+/// while still a SubOU.
+fun spin_out_subou_object_must_match_payload() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1000);
+    let (parent_id, first, second) = setup_two_children(&mut scenario, &clock);
+
+    scenario.next_tx(CREATOR);
+    let mut parent = scenario.take_shared_by_id<OU>(parent_id);
+    let freeze = scenario.take_shared_by_id<EmergencyFreeze>(parent.emergency_freeze_id());
+    let mut vault = scenario.take_shared_by_id<CapabilityVault>(parent.capability_vault_id());
+    let mut first_ou = scenario.take_shared_by_id<OU>(first.subou_id);
+    let second_ou = scenario.take_shared_by_id<OU>(second.subou_id);
+    let mut second_vault = scenario.take_shared_by_id<
+        CapabilityVault,
+    >(second_ou.capability_vault_id());
+    let config = proposal::new_config(5_000, 8_000, 0, 604_800_000, 0, 0);
+    let ticket = board_voting::submit_vote_execute<SpinOutSubOU>(
+        &mut parent,
+        option::none(),
+        spin_out_subou::new(
+            second.subou_id,
+            first.control,
+            second.freeze_cap,
+            config,
+            config,
+            config,
+        ),
+        &freeze,
+        &clock,
+        scenario.ctx(),
+    );
+    lifecycle_ops::execute_spin_out_subou(
+        &mut vault,
+        &mut second_vault,
+        &mut first_ou,
+        ticket,
+        scenario.ctx(),
+    );
     abort 0
 }
 

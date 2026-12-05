@@ -150,6 +150,8 @@ Destroy the `SubOUControl` relationship and grant a SubOU full independence. Irr
 
 **Bits:** `VAULT_BORROW` + `VAULT_EXTRACT` (fixed), scoped to `SubOUControl` (fixed). **Floor:** 80%.
 
+The handler ties everything to the payload's `subou_id`: the SubOU object (`lifecycle_ops::ESubOUMismatch`, 11), its vault (`ESubOUVaultMismatch`, 1), the loaned `SubOUControl` (must be that SubOU's registered control) and the extracted `FreezeAdminCap` (`EFreezeCapMismatch`, 12). Pinning the type's borrow IDs to one `SubOUControl` therefore confines it to that SubOU.
+
 ### `TransferCapToSubOU`
 Transfer a capability from this OU's `CapabilityVault` to a SubOU's vault. Used to delegate specific authorities (e.g. a `TreasuryCap`) to a subordinate OU. The target must be a SubOU whose registered `SubOUControl` sits in this OU's vault (`controller::receive_cap_from_controller`).
 
@@ -235,6 +237,8 @@ A config holding any 80% bit must have `approval_threshold >= 8000` (`ou::permis
 `VAULT_BORROW` says a type may borrow from the vault; `ProposalConfig.borrow_scope` says which capability types. It is a list of `std::type_name::with_defining_ids` names, set with `with_borrow_scope(scope)`, and deny-by-default: an empty scope borrows nothing. The vault checks it on `borrow_cap`, `borrow_cap_mut` and `loan_cap` after the bit (`proposal::EBorrowScopeDenied`, 22). It rides on the request exactly like the bits, and changing it follows the same grant rules: only the three type-admin meta-types or a privileged request may set or change a scope, never inside a composite, and framework types hold a fixed scope (`ou::framework_borrow_scope`; only `SpinOutSubOU` borrows, and only `SubOUControl`). A scope names cap types per instantiation, so `MintCoin<T>` scoped to `TreasuryCap<T>` cannot borrow another coin's cap, the `UpgradeCap` or a `SubOUControl` in the same vault, whatever its handler does. `armature_proposals::type_permissions` publishes each built-in type's scope beside its bits.
 
 `ProposalConfig.borrow_ids` narrows the scope to specific capability instances, for when a vault holds several caps of one type (one `SubOUControl` per SubOU, several `UpgradeCap`s). Empty (the default) means no ID restriction. Non-empty means the cap's object ID must also be in the list (`proposal::EBorrowIdDenied`, 30); IDs never reach a cap whose type is outside the scope. Set them with `with_borrow_ids(ids)` on a config or on an `UpdateProposalConfig` payload (`Some(vector[])` clears them). The list is a set of at most 32 IDs with no duplicates; listing the same IDs in another order is no change. Changing the set follows the scope's grant rules, even when the change only narrows. A framework type's scope is fixed, but its IDs may be set. The IDs are per proposal type, so every proposal of that type sees the same list and the same threshold.
+
+Borrow IDs, like the scope, limit only `borrow_cap`, `borrow_cap_mut` and `loan_cap`. They do not limit `VAULT_EXTRACT` (`extract_cap`, `destroy_subou_control`) or `borrow_external_cap`, which takes no request. A pin keeps a type to one instance only if its handler reaches every other instance-specific cap through a borrow, or ties it to the pinned one itself. `SpinOutSubOU` does the latter: it checks that the SubOU object, its vault and the extracted `FreezeAdminCap` all belong to the SubOU the payload names, and the loaned control must be that SubOU's.
 
 ### Bypass-safe bits
 
