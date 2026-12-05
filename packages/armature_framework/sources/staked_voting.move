@@ -313,6 +313,7 @@ fun ticket_core<P: store>(
         ou.is_execution_paused(),
         ou.type_config_by_name(&name).permissions(),
         ou.type_config_by_name(&name).borrow_scope(),
+        ou.type_config_by_name(&name).borrow_ids(),
         ou.min_version(),
         clock,
         ctx,

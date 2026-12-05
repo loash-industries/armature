@@ -44,6 +44,7 @@ public fun privileged_submit<P: store + drop>(
         &payload,
         0,
         vector[],
+        vector[],
         true,
         subou.min_version(),
         ctx,

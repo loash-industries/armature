@@ -76,6 +76,7 @@ fun privileged_request_is_stamped_at_least_min_supported() {
         &Payload {},
         0,
         vector[],
+        vector[],
         true,
         stale(),
         sc.ctx(),
@@ -92,6 +93,7 @@ fun composite_ticket_is_stamped_at_least_min_supported() {
         other_id(),
         Payload {},
         0,
+        vector[],
         vector[],
         stale(),
     );
