@@ -26,6 +26,16 @@ The design, its risks and the decisions behind it are in the [design doc](https:
 
 **Scope.** Every delegate and total belongs to a scope, an `ID` the staking package treats as an opaque key. A staked OU's scope is its own ID. A SpawnOU successor that is staked with the same coin inherits its predecessor's scope (`lifecycle_ops::execute_spawn_ou`), so stakes carry over with no restake. `InitStaked` has no scope field: no other path can give an OU an existing scope. Tokens count in one OU; a holder splits them to have weight in two.
 
+## Creating a staked OU or org
+
+| Constructor | Package | Creates |
+|---|---|---|
+| `org::create_configured(gov, name, uri, overrides)` | `armature_framework` | One OU, Board or Staked, with construction-time overrides. The only public way to give a staked OU non-default configs (for example `early_pass` or a 0 delay on an ordinary type) without a type-admin vote. |
+| `org::create_org_configured(top_gov, officers, members, …, overrides ×3)` | `armature_framework` | A top OU governed by `top_gov` (Board or Staked) with a Board Officers SubOU and a Board Members SubOU, wired as a tribe: the top vault controls the Officers, the Officers' vault controls the Members. |
+| `tribe_setup::create_org` / `create_org_configured` | `armature_proposals` | The same, with the controller types enabled on the top OU and the Officers. A staked top OU gets `staked_controller_type_inits` (10% turnout, 50% for unpause and cap moves, 80% approval, 1-day delay); the Officers keep the Board single-vote policy. |
+
+`tribe::create_tribe*` and `tribe_setup::create_tribe*` are unchanged wrappers over these with a Board top OU. Overrides go through the same checks a vote would face, so the staked floors and expiry cap hold. A staked top OU takes its own ID as its scope; call `staking::init_scope` for it in the same PTB.
+
 ## Weights
 
 A proposal created in epoch `E` counts each delegate's weight as the lowest it stood at the end of epochs `E-3` to `E-1` (`staking::power_at`), and the OU's total the same way (`staking::total_at`). `MIN_STAKE_EPOCHS = 3`, `MAX_VOTING_EPOCHS = 14`; both assume ~1-day epochs (accepted by design). Stake added, moved or removed in `E` or later never affects that proposal; unstaking is instant. `total_snapshot_weight` is the OU's total stake at the snapshot, including delegates below `min_vote_power`.
@@ -52,4 +62,4 @@ A proposal created in epoch `E` counts each delegate's weight as the lowest it s
 
 ## Not in this version
 
-Atomic `submit_vote_execute`, staked SubOUs, encrypted entries, abstain or changed votes, delegate buckets and tally shards, a procedure for moving holders to a fixed staking package.
+Atomic `submit_vote_execute`, staked SubOUs (a staked top OU controls Board SubOUs), encrypted entries, abstain or changed votes, delegate buckets and tally shards, a procedure for moving holders to a fixed staking package.

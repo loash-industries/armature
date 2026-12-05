@@ -140,6 +140,50 @@ public fun setup_full(
     (sc, ou_id)
 }
 
+/// Staking for an OU created elsewhere (e.g. by `org`): create the registry,
+/// the scope's TotalStake, one delegate per entry of `amounts` (D1, D2, ...),
+/// each staked that amount by HOLDER, then age the stakes in. Returns in a
+/// fresh transaction from CREATOR. For dependent packages, which cannot name
+/// `armature_staking` directly.
+public fun stake_for_scope(sc: &mut Scenario, scope: ID, amounts: vector<u64>) {
+    sc.next_tx(CREATOR);
+    staking::init_for_testing(sc.ctx());
+    sc.next_tx(CREATOR);
+    {
+        let mut reg = sc.take_shared<StakingRegistry>();
+        staking::init_scope<SUI>(&mut reg, scope);
+        ts::return_shared(reg);
+    };
+    let mut i = 0;
+    while (i < amounts.length()) {
+        sc.next_tx(delegate_addr(i));
+        let mut reg = sc.take_shared<StakingRegistry>();
+        staking::register_delegate<SUI>(&mut reg, scope, sc.ctx());
+        ts::return_shared(reg);
+        i = i + 1;
+    };
+    i = 0;
+    while (i < amounts.length()) {
+        sc.next_tx(HOLDER);
+        let mut d = take_delegate(sc, scope, delegate_addr(i));
+        let mut t = take_total(sc, scope);
+        let c = coin::mint_for_testing<SUI>(amounts[i], sc.ctx());
+        staking::stake(&mut d, &mut t, c, sc.ctx());
+        ts::return_shared(d);
+        ts::return_shared(t);
+        i = i + 1;
+    };
+    let mut e = 0u64;
+    while (e < staking::min_stake_epochs()) {
+        sc.next_epoch(CREATOR);
+        e = e + 1;
+    };
+    sc.next_tx(CREATOR);
+}
+
+/// The sender's DelegateCap.
+public fun take_cap(sc: &Scenario): DelegateCap { sc.take_from_sender<DelegateCap>() }
+
 /// D1 600, D2 300, D3 100 (total 1000); min_quorum 1, min_vote_power 1,
 /// min_propose_bps 1, executor EXEC; Payload at quorum 10%, threshold 50%,
 /// no delay, no early pass.
@@ -1485,4 +1529,60 @@ fun new_staked_ou_never_takes_an_existing_scope() {
     assert!(other != ou_id);
     ts::return_shared(ou);
     sc.end();
+}
+
+// === Harness reproduction: delete_expired_proposal on a winning, unfinalized proposal ===
+// The localnet harness saw `delete_expired_proposal` succeed on a winning staked
+// proposal. Its config was a 1-hour expiry with no execution delay, so the
+// window is [deadline, deadline + 1 h); the delete landed 171.9 min after
+// creation on the chain clock (the localnet clock had stalled while the
+// machine slept, then caught up), i.e. after the window had closed. These
+// tests pin the boundary with the same config and a mixed YES/NO tally.
+
+const HOUR: u64 = 3_600_000;
+
+fun setup_hour(): (Scenario, ID) {
+    setup_full(
+        1,
+        1,
+        1,
+        vector[EXEC],
+        vector[600, 300, 100],
+        proposal::new_config(1_000, 5_000, 0, HOUR, 0, 0),
+    )
+}
+
+fun winning_mixed_at(t: u64) {
+    let (mut sc, ou_id) = setup_hour();
+    let mut clock = clock::create_for_testing(sc.ctx());
+    submit(&mut sc, ou_id, @0xD1, &clock);
+    vote(&mut sc, ou_id, @0xD1, true, &clock);
+    vote(&mut sc, ou_id, @0xD3, false, &clock);
+    clock.set_for_testing(t);
+    sc.next_tx(OUTSIDER);
+    let prop = sc.take_shared<Proposal<Payload>>();
+    proposal::delete_expired_proposal(prop, &clock);
+    clock.destroy_for_testing();
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = proposal::ENotExpired)]
+fun harness_winning_proposal_refused_just_after_deadline() {
+    winning_mixed_at(HOUR + 1);
+}
+
+#[test, expected_failure(abort_code = proposal::ENotExpired)]
+fun harness_winning_proposal_refused_one_ms_before_window_closes() {
+    winning_mixed_at(2 * HOUR - 1);
+}
+
+#[test]
+fun harness_winning_proposal_deletable_when_window_closes() {
+    winning_mixed_at(2 * HOUR);
+}
+
+#[test]
+fun harness_winning_proposal_deletable_at_observed_chain_time() {
+    // 171.9 min after creation, as on the localnet chain clock.
+    winning_mixed_at(10_314_000);
 }

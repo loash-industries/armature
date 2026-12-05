@@ -11,6 +11,8 @@ There are two sets of constructors:
 
 The configured variants accept per-OU proposal-type overrides at construction time.
 
+Both tribe constructors are wrappers over `org::create_org_configured` (and `tribe_setup::create_org_configured`) with a Board top OU. Use the `org` constructors directly to create the same hierarchy with a staked top OU; see `docs/staked-governance.md`.
+
 ---
 
 ## Control Hierarchy

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05 — add public org constructors and staked top-OU governance setup
+
+- Added `armature::org` public constructors: `org::create_configured` (single OU, Board or Staked, with construction-time overrides) and `org::create_org_configured` (a top OU governed by any `GovernanceTypeInit`, with Board Officers and Members SubOUs wired as a tribe). `tribe::create_tribe` and `create_tribe_configured` in `tribe.move` are now unchanged-behaviour wrappers over `org` with a Board top OU.
+- Extended `armature_proposals::tribe_setup` with `create_org` / `create_org_configured` and `staked_controller_type_inits` (10% turnout, 50% for unpause and cap moves, 80% approval, 1-day delay) for staked top OUs; the tribe variants now wrap these.
+- Added `org_tests` (7), `org_setup_tests` (3, including an end-to-end staked org pausing its Officers SubOU via `staked_voting`), 4 `delete_expired_proposal` boundary tests on a winning staked proposal, and `stake_for_scope`/`take_cap` test helpers. Updated `docs/staked-governance.md`, `docs/tribe-creation.md`, and `docs/version-gating.md`.
+
 ## 2026-12-05 — staked governance: armature_staking and staked_voting
 
 New package `armature_staking` (module `staking`): `Stake<T>` (owned, `key` only), `Delegate<T>` and `TotalStake<T>` per coin per opaque scope, both derived from the shared `StakingRegistry` with `sui::derived_object` (one total per coin and scope, one delegate per address per coin and scope), and `DelegateCap` (`key` only, cannot be transferred). `power_at` / `total_at` return the lowest end-of-epoch value over the 3 epochs before a snapshot (`MIN_STAKE_EPOCHS = 3`; reads abort for future snapshots and ones older than `MAX_VOTING_EPOCHS = 14`); histories are pruned to at most 19 entries. `unstake` is instant, subtracts with saturation and has no version gate. No function deletes a `Delegate` or `TotalStake`. Depends on nothing in Armature; to be audited, published first and made immutable. `armature_staking` 21/21.

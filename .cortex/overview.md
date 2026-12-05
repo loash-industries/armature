@@ -48,6 +48,14 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 - **Staked governance** — delegates vote with stake locked in `armature_staking`, read as the lowest weight over the 3 epochs before the proposal's snapshot epoch; quorum counts the OU's own stake total. Outcomes are decided at the deadline (`finalize`) unless a type opts in to early pass. Type-admin types and SpawnOU need 40% turnout, 80% YES, a 2-day delay and no early pass; Board-only entry points abort on staked OUs
 - **Type-keyed registry** — `submit_proposal<P>` / `submit_vote_execute<P>` / `ticket_from_cap<P>` select the config by `P`'s slot; there is no caller-supplied type key to spoof. Display keys are human labels only, unique per OU, and resolvable back to the type for admin operations
 
+## Org & Tribe Construction
+
+`armature::org` exposes public constructors: `org::create_configured` builds a single-OU org (Board or Staked) with construction-time overrides, and `org::create_org_configured` builds a top OU governed by any `GovernanceTypeInit` with Board Officers and Members SubOUs wired as a tribe. `tribe::create_tribe` / `create_tribe_configured` are unchanged-behaviour wrappers over `org` with a Board top OU.
+
+## Proposal Setup
+
+`armature_proposals::tribe_setup` provides `create_org` / `create_org_configured` and `staked_controller_type_inits` (10% turnout, 50% for unpause and cap moves, 80% approval, 1-day delay) for staked top OUs; tribe variants wrap them.
+
 ## Recent Changes
 
 - **2026-12-05 — staked governance**: new immutable `armature_staking` package and `armature::staked_voting`; `GovernanceConfig` and the proposal snapshot become enums; `SetStakedParams`; staked floors. Fresh framework publish required. See `changelog.md` and `docs/staked-governance.md`.

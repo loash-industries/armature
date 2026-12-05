@@ -3,10 +3,10 @@ module armature::tribe;
 use armature::capability_vault;
 use armature::emergency;
 use armature::governance;
+use armature::org;
 use armature::ou::{Self, ProposalTypeInit};
 use armature::permissions;
 use armature::proposal::ExecutionRequest;
-use armature::version;
 use std::string::String;
 
 // === Public Functions ===
@@ -74,6 +74,9 @@ public fun create_wired_subou<P>(
 /// Tribe OU CapabilityVault       → SubOUControl for Officers SubOU
 /// Officers SubOU CapabilityVault → SubOUControl for Members SubOU
 ///
+/// A wrapper over `org::create_org_configured` with a Board top OU and no
+/// overrides. Use `org` directly for a staked top OU.
+///
 /// Returns (tribe_ou_id, officer_ou_id, member_ou_id).
 public fun create_tribe(
     tribe_board: vector<address>,
@@ -89,59 +92,23 @@ public fun create_tribe(
     member_freeze_admin: address,
     ctx: &mut TxContext,
 ): (ID, ID, ID) {
-    let tribe_gov = governance::init_board(tribe_board);
-    let officer_gov = governance::init_board(officers);
-    let member_gov = governance::init_board(members);
-
-    // Create parent OU; vault returned un-shared so we can wire the officer control.
-    let (tribe_ou_id, mut tribe_vault) = ou::create_returning_vault(
-        &tribe_gov,
+    create_tribe_configured(
+        tribe_board,
+        officers,
+        members,
         tribe_name,
-        tribe_metadata_uri,
-        version::min_supported(),
-        ctx,
-    );
-
-    // Create Officers SubOU; vault also returned un-shared so we can wire the member control.
-    let (officer_ou, officer_freeze_cap, mut officer_vault) = ou::create_subou_returning_vault(
-        &officer_gov,
         officer_name,
-        officer_metadata_uri,
-        version::min_supported(),
-        ctx,
-    );
-    let officer_ou_id = object::id(&officer_ou);
-
-    // Create Members SubOU (vault shared internally — no further wiring needed).
-    let (member_ou, member_freeze_cap) = ou::create_subou(
-        &member_gov,
         member_name,
+        tribe_metadata_uri,
+        officer_metadata_uri,
         member_metadata_uri,
+        officer_freeze_admin,
+        member_freeze_admin,
+        vector[],
+        vector[],
+        vector[],
         ctx,
-    );
-    let member_ou_id = object::id(&member_ou);
-
-    // Tribe OU controls Officers SubOU.
-    let officer_ctrl = capability_vault::new_subou_control(officer_ou_id, ctx);
-    let officer_ctrl_id = object::id(&officer_ctrl);
-    capability_vault::store_cap_init(&mut tribe_vault, officer_ctrl);
-
-    // Officers SubOU controls Members SubOU.
-    let member_ctrl = capability_vault::new_subou_control(member_ou_id, ctx);
-    let member_ctrl_id = object::id(&member_ctrl);
-    capability_vault::store_cap_init(&mut officer_vault, member_ctrl);
-
-    // Share vaults (now populated), then share the SubOUs.
-    capability_vault::share(tribe_vault);
-    capability_vault::share(officer_vault);
-    ou::share_subou(officer_ou, officer_ctrl_id);
-    ou::share_subou(member_ou, member_ctrl_id);
-
-    // Transfer SubOU freeze caps to their respective admins.
-    emergency::transfer_admin_cap(officer_freeze_cap, officer_freeze_admin);
-    emergency::transfer_admin_cap(member_freeze_cap, member_freeze_admin);
-
-    (tribe_ou_id, officer_ou_id, member_ou_id)
+    )
 }
 
 /// Like `create_tribe` but accepts per-OU proposal-type overrides applied at
@@ -151,7 +118,8 @@ public fun create_tribe(
 /// override's display key must match the default key (EDisplayKeyMismatch).
 /// - If the type is not yet enabled, it is inserted and enabled.
 /// - If the type is blocked (hierarchy-altering or bypass-meta), the call aborts.
-/// The original `create_tribe` is unchanged and continues to use hardcoded defaults.
+///
+/// A wrapper over `org::create_org_configured` with a Board top OU.
 ///
 /// Returns (tribe_ou_id, officer_ou_id, member_ou_id).
 public fun create_tribe_configured(
@@ -171,64 +139,21 @@ public fun create_tribe_configured(
     member_config_overrides: vector<ProposalTypeInit>,
     ctx: &mut TxContext,
 ): (ID, ID, ID) {
-    let tribe_gov = governance::init_board(tribe_board);
-    let officer_gov = governance::init_board(officers);
-    let member_gov = governance::init_board(members);
-
-    // Create parent OU; vault returned un-shared so we can wire the officer control.
-    let (tribe_ou_id, mut tribe_vault) = ou::create_returning_vault_configured(
-        &tribe_gov,
+    org::create_org_configured(
+        &governance::init_board(tribe_board),
+        officers,
+        members,
         tribe_name,
-        tribe_metadata_uri,
-        tribe_config_overrides,
-        version::min_supported(),
-        ctx,
-    );
-
-    // Create Officers SubOU; vault also returned un-shared so we can wire the member control.
-    let (
-        officer_ou,
-        officer_freeze_cap,
-        mut officer_vault,
-    ) = ou::create_subou_returning_vault_configured(
-        &officer_gov,
         officer_name,
-        officer_metadata_uri,
-        officer_config_overrides,
-        version::min_supported(),
-        ctx,
-    );
-    let officer_ou_id = object::id(&officer_ou);
-
-    // Create Members SubOU (vault shared internally — no further wiring needed).
-    let (member_ou, member_freeze_cap) = ou::create_subou_configured(
-        &member_gov,
         member_name,
+        tribe_metadata_uri,
+        officer_metadata_uri,
         member_metadata_uri,
+        officer_freeze_admin,
+        member_freeze_admin,
+        tribe_config_overrides,
+        officer_config_overrides,
         member_config_overrides,
         ctx,
-    );
-    let member_ou_id = object::id(&member_ou);
-
-    // Tribe OU controls Officers SubOU.
-    let officer_ctrl = capability_vault::new_subou_control(officer_ou_id, ctx);
-    let officer_ctrl_id = object::id(&officer_ctrl);
-    capability_vault::store_cap_init(&mut tribe_vault, officer_ctrl);
-
-    // Officers SubOU controls Members SubOU.
-    let member_ctrl = capability_vault::new_subou_control(member_ou_id, ctx);
-    let member_ctrl_id = object::id(&member_ctrl);
-    capability_vault::store_cap_init(&mut officer_vault, member_ctrl);
-
-    // Share vaults (now populated), then share the SubOUs.
-    capability_vault::share(tribe_vault);
-    capability_vault::share(officer_vault);
-    ou::share_subou(officer_ou, officer_ctrl_id);
-    ou::share_subou(member_ou, member_ctrl_id);
-
-    // Transfer SubOU freeze caps to their respective admins.
-    emergency::transfer_admin_cap(officer_freeze_cap, officer_freeze_admin);
-    emergency::transfer_admin_cap(member_freeze_cap, member_freeze_admin);
-
-    (tribe_ou_id, officer_ou_id, member_ou_id)
+    )
 }

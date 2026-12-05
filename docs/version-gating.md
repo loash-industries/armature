@@ -20,7 +20,7 @@ An unsealed `CompositeFrame` is an owned object, so the sweep can't reach it. It
 
 Getters stay ungated, so dependents linked to an older framework can always read. `scripts/check_version_gates.py` (run in CI) fails if a public function that takes a gated object `&mut` or by value, takes a hot potato by value, or is one of the read-only authority paths (vault borrows, ticket mints, `ticket_request`) skips the check.
 
-Root OUs (`ou::create`, `tribe::create_tribe*`) and composite frames (`composite::new_frame`) take no gated object, so retired code can still create one after a sweep. Run the sweep until no object reads below the floor.
+Root OUs (`ou::create`, `org::create_configured`, `org::create_org_configured`, `tribe::create_tribe*`) and composite frames (`composite::new_frame`) take no gated object, so retired code can still create one after a sweep. Run the sweep until no object reads below the floor.
 
 ## Staked governance
 
