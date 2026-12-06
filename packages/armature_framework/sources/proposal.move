@@ -44,7 +44,9 @@ const EPermissionDenied: u64 = 21;
 const EBorrowScopeDenied: u64 = 22;
 /// A Board vote path used on a staked proposal, or a staked path on a Board one.
 const EWrongSnapshotKind: u64 = 23;
-/// A staked vote after `snapshot + MAX_VOTING_EPOCHS` epochs.
+/// A staked vote after `snapshot + MAX_VOTING_EPOCHS` epochs. Through
+/// `staked_voting::vote` the weight read aborts first, with
+/// `armature_staking::staking::ESnapshotTooOld` at the same limit.
 const EVotingEpochsExceeded: u64 = 24;
 /// A staked vote with less weight than the proposal's `min_vote_power`.
 const EBelowMinVotePower: u64 = 25;

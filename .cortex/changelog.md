@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-06 — staked governance guard tests (board-parity follow-up)
+
+- Added `packages/armature_framework/tests/staked_guard_tests.move` (24 tests), which runs through `staked_voting` the checks it shares with `board_voting`: migration-only types on a Migrating OU, a type that is not enabled, `propose_threshold` at and one below, the EnableProposalType submission floor, a proposal of another OU on vote and on execute, voting at the deadline and at and past the 14-epoch limit (past it `staking::power_at` aborts `ESnapshotTooOld` before `proposal::EVotingEpochsExceeded` can), a type disabled since the vote, a frozen type, execution pause, controller pause, the execution delay and window, cooldown, and both read-only execute variants. It ends with a staked migration: SpawnOU by vote, TransferAssets on the Migrating OU, and the same-coin successor taking a proposal with no restake.
+- No behaviour change. Controller pause cannot happen on a staked OU today (only a SubOU has a controller, and staked SubOUs are refused); `staked_voting::ticket_core` keeps the check and says so.
+- `docs/staked-governance.md` gains "Emergency controls" and "Dependent packages". Nothing on a staked OU executes before its voting period ends, so `PauseSubOUExecution` and `UnfreezeProposalType` are not emergency tools there: a fast pause belongs to a Board security OU acting as the SubOU's controller, and the `FreezeAdminCap` to a multisig. `ou::is_governance_member` is false for every address on a staked OU, so in `armature_vault` and `armature_trading` an `Ou` principal naming one admits nobody; name Board SubOUs instead.
+- Doc comments updated on `ou::is_governance_member`, `proposal::EVotingEpochsExceeded` and `tribe_setup::staked_controller_type_inits`. `armature_framework` 693/693.
+
 ## 2026-12-05 — add public org constructors and staked top-OU governance setup
 
 - Added `armature::org` public constructors: `org::create_configured` (single OU, Board or Staked, with construction-time overrides) and `org::create_org_configured` (a top OU governed by any `GovernanceTypeInit`, with Board Officers and Members SubOUs wired as a tribe). `tribe::create_tribe` and `create_tribe_configured` in `tribe.move` are now unchanged-behaviour wrappers over `org` with a Board top OU.

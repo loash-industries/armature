@@ -294,6 +294,9 @@ fun ticket_core<P: store>(
     assert!(is_active || is_migration_ok, EOUNotActive);
     assert!(prop.ou_id() == ou.id(), EOUIdMismatch);
     assert!(ou.is_type_name_enabled(&name), ETypeNotEnabled);
+    // No path reaches this today: only a SubOU can be controller-paused, and
+    // staked SubOUs are refused (`ou::EStakedSubOU`). The check is here for
+    // the day they are allowed.
     assert!(!ou.is_controller_paused(), EControllerPaused);
     assert!(
         !readonly || (ou.type_config_by_name(&name).cooldown_ms() == 0

@@ -55,6 +55,11 @@ public fun controller_type_inits(): vector<ProposalTypeInit> {
 /// Here every controller type needs 10% of total stake to turn out (50% for
 /// UnpauseSubOUExecution, ReclaimCapFromSubOU and TransferCapToSubOU), 80%
 /// approval and a 1-day execution delay. Same bits and borrow scopes.
+///
+/// None of these is an emergency control. A staked proposal is decided at its
+/// deadline, so PauseSubOUExecution takes the 7-day vote plus the delay. An
+/// org that needs a fast pause makes a Board OU the SubOU's controller (see
+/// "Emergency controls" in docs/staked-governance.md).
 public fun staked_controller_type_inits(): vector<ProposalTypeInit> {
     controller_inits(STAKED_QUORUM, CONSENSUS_QUORUM, STAKED_EXECUTION_DELAY_MS)
 }

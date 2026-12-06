@@ -60,6 +60,24 @@ A proposal created in epoch `E` counts each delegate's weight as it stood at the
 - Staked SubOUs are refused (`ou::EStakedSubOU`).
 - Defaults: the Board defaults without the roster types, plus `SetStakedParams`; `SpawnOU` and `TransferAssets` are not seeded. Type-admin types at the rule above; all other types quorum 10%, threshold 50% (80% for a high-impact bit), 7-day voting, 1-day delay, early pass off.
 
+## Emergency controls
+
+A staked proposal is decided at its deadline. With the seeded configs nothing executes sooner than 8 days after submission (7-day vote, 1-day delay), or 9 days for the type-admin types. Early pass shortens that only when YES reaches `approval_threshold` of all stake, which is 80% for a type holding `TREASURY_WITHDRAW`, `VAULT_BORROW` or `VAULT_EXTRACT`. A staked OU decides; it does not react. Fast controls belong to a Board OU or an address the staked OU trusts with them.
+
+- **Pause.** Only the OU whose vault holds a SubOU's registered `SubOUControl` can pause it. `PauseSubOUExecution` on a staked OU takes the full 8 days, so it is not an emergency brake. For a fast pause, make a Board security OU the SubOU's controller (staked OU → security OU → SubOU) and enable `PauseSubOUExecution` on it under the single-vote policy (`tribe_setup::controller_type_inits`). The control cannot be split: an OU that holds it can enable the other controller types on itself with 80% of its own board, so the security OU is trusted with the SubOU, not only with the pause. The staked OU keeps the last word through its own control of the security OU, at its own pace.
+- **Freeze.** The `FreezeAdminCap` is the brake on the staked OU's own proposals. It is an owned object and only the address holding it can use it; no proposal type lets an OU freeze with a cap in its vault. Hold it at a multisig. A freeze lasts up to 7 days and can be renewed. `UnfreezeProposalType` is itself a staked proposal and takes 8 days, which is longer than a freeze and longer than a passed proposal's 7-day execution window. On a staked OU the freeze admin's veto therefore cannot be overridden in time, and a cap held by an address cannot be taken back by vote (`TransferFreezeAdmin` needs the holder to pass the cap in).
+
+## Dependent packages
+
+A staked OU has no members. `ou::is_governance_member` is false for every address on it: reaching `min_vote_power` is open to anyone and exit is instant, so stake cannot stand in for a seat on a board. Code that authorizes by membership admits nobody on a staked OU. In `armature_vault` that means:
+
+- a staked OU cannot register a vault or a keyspace (`initialize_ou_vault`, `update_registry_key`, `create_keyspace_for_ou`);
+- an `Ou` principal that names a staked OU authorizes nobody, on any role;
+- a vault whose anchor is rotated to a staked successor (`rotate_anchor_to_successor`, which anyone can call once the anchor OU is Migrating) has no way to use Edit once the old OU is destroyed, unless Edit also lists a `Player` or another Board OU;
+- `armature_trading`'s vault-to-book handlers work for a staked OU only if the executor's own address is listed on the vault role.
+
+Until the vault accepts a passed proposal's `ExecutionRequest` as proof of an `Ou` principal, name Board SubOUs as vault principals, registrants and anchors, never the staked OU. A vault's anchor can move only to its OU's migration successor, so before a Board OU that anchors a vault migrates to Staked, list another Board OU on Edit. Grants and revokes then keep working. Re-keying and freeing that vault, which only the anchor can do, stop working.
+
 ## Not in this version
 
-Atomic `submit_vote_execute`, staked SubOUs (a staked top OU controls Board SubOUs), encrypted entries, abstain or changed votes, delegate buckets and tally shards, a procedure for moving holders to a fixed staking package.
+Atomic `submit_vote_execute`, staked SubOUs (a staked top OU controls Board SubOUs), encrypted entries, a staked OU as a vault or keyspace principal (see "Dependent packages"), world-bridge autojoin (it adds board members), an OU holding a `FreezeAdminCap` in its vault, abstain or changed votes, delegate buckets and tally shards, a procedure for moving holders to a fixed staking package.

@@ -694,7 +694,11 @@ public fun entries(self: &OU): &vector<ID> { &self.entries }
 
 /// Returns true if addr is a current board member (encryption grantee).
 /// Former members are not: their roster entry is kept, but closed.
-/// Always false on a staked OU: encrypted entries are not available there.
+/// Always false on a staked OU, which has no members: reaching
+/// `min_vote_power` is open to anyone, so holding stake is not membership.
+/// Anything that authorizes by this check (encrypted entries, an OU principal
+/// in a dependent package) admits nobody there. A staked OU acts only through
+/// the ExecutionRequest of a passed proposal.
 public fun is_governance_member(self: &OU, addr: address): bool {
     self.governance.is_board_member(addr)
 }
