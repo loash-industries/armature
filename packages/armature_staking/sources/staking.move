@@ -16,11 +16,13 @@
 ///   has no cooldown.
 /// - The module has no function that deletes a `Delegate` or a `TotalStake`.
 ///
-/// Weights for votes are read through `power_at` / `total_at`: the lowest
-/// value at the end of each of the `MIN_STAKE_EPOCHS` epochs before the
-/// snapshot epoch. Stake added, moved or removed in the snapshot epoch or
-/// later never affects that snapshot, and weight counts only after it has sat
-/// with the same delegate for `MIN_STAKE_EPOCHS` epoch boundaries.
+/// Weights for votes are read through `power_at` / `total_at`: the value at
+/// the end of the epoch before the snapshot epoch (`MIN_STAKE_EPOCHS = 1`).
+/// Stake added, moved or removed in the snapshot epoch or later never affects
+/// that snapshot, so tokens borrowed within one transaction carry no weight
+/// and a stake cannot vote twice by moving between delegates. Holding stake
+/// across a single epoch change is enough to count; turnout, not stake age,
+/// is the defence against rented votes.
 module armature_staking::staking;
 
 use std::type_name::{Self, TypeName};
@@ -51,7 +53,10 @@ const EDelegateExists: u64 = 6;
 // === Constants ===
 
 /// Epoch boundaries a stake must sit with the same delegate before it counts.
-const MIN_STAKE_EPOCHS: u64 = 3;
+/// One: a past snapshot is needed so a stake cannot vote through two
+/// delegates, and longer windows are sampled only at epoch ends, so they add
+/// no real holding cost.
+const MIN_STAKE_EPOCHS: u64 = 1;
 /// Oldest snapshot (in epochs before the current one) a weight can be read for.
 const MAX_VOTING_EPOCHS: u64 = 14;
 

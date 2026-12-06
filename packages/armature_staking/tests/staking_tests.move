@@ -135,7 +135,7 @@ fun second_delegate_for_same_address_and_scope_aborts() {
 // === Snapshot timing ===
 
 #[test]
-fun stake_counts_after_three_epoch_boundaries_and_removal_is_immediate() {
+fun stake_counts_after_one_epoch_boundary_and_removal_is_immediate() {
     let mut sc = setup();
     // Epoch 0: CAROL stakes 100 to ALICE.
     sc.next_tx(CAROL);
@@ -148,23 +148,22 @@ fun stake_counts_after_three_epoch_boundaries_and_removal_is_immediate() {
         ts::return_shared(t);
     };
     let mut epoch = 0u64;
-    while (epoch < 3) {
+    while (epoch < 1) {
         sc.next_epoch(CAROL);
         epoch = epoch + 1;
     };
-    // Epoch 3: proposals created now see 100 (end of epochs 0, 1, 2).
+    // Epoch 1: proposals created now see 100 (end of epoch 0).
     sc.next_tx(CAROL);
     {
         let d = delegate_of(&sc, ALICE);
         let t = total_of(&sc);
-        assert!(staking::power_at(&d, 3, sc.ctx()) == 100);
-        assert!(staking::power_at(&d, 2, sc.ctx()) == 0);
-        assert!(staking::power_at(&d, 1, sc.ctx()) == 0);
-        assert!(staking::total_at(&t, 3, sc.ctx()) == 100);
+        assert!(staking::power_at(&d, 1, sc.ctx()) == 100);
+        assert!(staking::power_at(&d, 0, sc.ctx()) == 0);
+        assert!(staking::total_at(&t, 1, sc.ctx()) == 100);
         ts::return_shared(d);
         ts::return_shared(t);
     };
-    // Epoch 3: CAROL unstakes. Snapshot 3 keeps 100; snapshot 4 drops to 0.
+    // Epoch 1: CAROL unstakes. Snapshot 1 keeps 100; snapshot 2 drops to 0.
     sc.next_tx(CAROL);
     {
         let mut d = delegate_of(&sc, ALICE);
@@ -173,7 +172,7 @@ fun stake_counts_after_three_epoch_boundaries_and_removal_is_immediate() {
         let c = staking::unstake(s, &mut d, &mut t, sc.ctx());
         assert!(c.value() == 100);
         c.burn_for_testing();
-        assert!(staking::power_at(&d, 3, sc.ctx()) == 100);
+        assert!(staking::power_at(&d, 1, sc.ctx()) == 100);
         ts::return_shared(d);
         ts::return_shared(t);
     };
@@ -182,9 +181,9 @@ fun stake_counts_after_three_epoch_boundaries_and_removal_is_immediate() {
     {
         let d = delegate_of(&sc, ALICE);
         let t = total_of(&sc);
-        assert!(staking::power_at(&d, 4, sc.ctx()) == 0);
-        assert!(staking::power_at(&d, 3, sc.ctx()) == 100);
-        assert!(staking::total_at(&t, 4, sc.ctx()) == 0);
+        assert!(staking::power_at(&d, 2, sc.ctx()) == 0);
+        assert!(staking::power_at(&d, 1, sc.ctx()) == 100);
+        assert!(staking::total_at(&t, 2, sc.ctx()) == 0);
         ts::return_shared(d);
         ts::return_shared(t);
     };
@@ -200,9 +199,11 @@ fun stake_added_during_window_counts_only_once_aged() {
     advance(&mut ctx, 2);
     let s2 = staking::stake_for_testing(&mut d, &mut t, mint(30, &mut ctx), &mut ctx); // epoch 2
     advance(&mut ctx, 3); // epoch 5
-    // Snapshot 3: end of 0,1,2 = 50,50,80 -> 50. Snapshot 5: end of 2,3,4 = 80.
-    assert!(staking::power_at(&d, 3, &ctx) == 50);
-    assert!(staking::power_at(&d, 4, &ctx) == 50);
+    // Each snapshot reads the end of the epoch before it: 50 until the end of
+    // epoch 2, then 80.
+    assert!(staking::power_at(&d, 1, &ctx) == 50);
+    assert!(staking::power_at(&d, 2, &ctx) == 50);
+    assert!(staking::power_at(&d, 3, &ctx) == 80);
     assert!(staking::power_at(&d, 5, &ctx) == 80);
     assert!(staking::total_at(&t, 5, &ctx) == 80);
     burn(staking::unstake(s1, &mut d, &mut t, &mut ctx));
@@ -224,14 +225,19 @@ fun redelegation_mid_window_never_counts_twice() {
     assert!(staking::power_at(&a, 4, &ctx) == 100);
     assert!(staking::power_at(&b, 4, &ctx) == 0);
     advance(&mut ctx, 1); // epoch 5
-    // Snapshot 5: A lost it at once, B has not aged in.
+    // Snapshot 5 (end of 4): A lost it, B has it. Never both.
     assert!(staking::power_at(&a, 5, &ctx) == 0);
-    assert!(staking::power_at(&b, 5, &ctx) == 0);
+    assert!(staking::power_at(&b, 5, &ctx) == 100);
     assert!(staking::total_at(&t, 5, &ctx) == 100);
     advance(&mut ctx, 3); // epoch 8
-    // Moved in epoch 4: B counts from snapshot 7 (end of 4, 5, 6).
-    assert!(staking::power_at(&b, 7, &ctx) == 100);
-    assert!(staking::power_at(&b, 6, &ctx) == 0);
+    // Every snapshot counts the stake once: A up to 4, B from 5.
+    let mut snap = 1;
+    while (snap <= 8) {
+        let sum = staking::power_at(&a, snap, &ctx) + staking::power_at(&b, snap, &ctx);
+        assert!(sum == 100);
+        snap = snap + 1;
+    };
+    assert!(staking::power_at(&b, 4, &ctx) == 0);
     assert!(staking::power_at(&a, 7, &ctx) == 0);
     burn(staking::unstake(s, &mut b, &mut t, &mut ctx));
     staking::destroy_delegate_for_testing(a);
@@ -304,7 +310,7 @@ fun untouched_objects_keep_their_value_for_long_periods() {
     assert!(staking::power_at(&d, 500, &ctx) == 42);
     advance(&mut ctx, 3);
     assert!(staking::power_at(&d, 503, &ctx) == 50);
-    assert!(staking::power_at(&d, 502, &ctx) == 42);
+    assert!(staking::power_at(&d, 501, &ctx) == 50);
     burn(staking::unstake(s, &mut d, &mut t, &mut ctx));
     burn(staking::unstake(s2, &mut d, &mut t, &mut ctx));
     staking::destroy_delegate_for_testing(d);
@@ -542,7 +548,7 @@ fun xorshift(mut x: u64): u64 {
     x
 }
 
-/// Lowest of log[s-3..s-1], zero for epochs before 0.
+/// Lowest of log[s-w..s-1] (w = min_stake_epochs), zero for epochs before 0.
 fun reference_lowest(log: &vector<u64>, s: u64): u64 {
     let w = staking::min_stake_epochs();
     if (s < w) return 0;

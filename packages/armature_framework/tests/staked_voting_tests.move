@@ -5,7 +5,7 @@
 ///
 /// Fixture: a staked OU governed by SUI, its scope's TotalStake, and delegates
 /// D1..Dn with the amounts each test asks for, all staked by HOLDER in epoch 0
-/// and aged in by three epoch boundaries.
+/// and aged in by `staking::min_stake_epochs()` epoch boundaries.
 #[test_only]
 module armature::staked_voting_tests;
 
@@ -45,6 +45,8 @@ const CREATOR: address = @0xA;
 const HOLDER: address = @0xB0;
 const EXEC: address = @0xE0;
 const OUTSIDER: address = @0xF0;
+/// Freeze admin named in SpawnOU payloads.
+const FREEZE_ADMIN: address = @0xFA;
 
 const DAY: u64 = 86_400_000;
 const WEEK: u64 = 604_800_000;
@@ -337,7 +339,7 @@ fun total_snapshot_weight_is_scope_total_including_delegates_below_min_vote_powe
         let prop = sc.take_shared<Proposal<Payload>>();
         assert!(prop.total_snapshot_weight() == 1_000);
         assert!(prop.is_staked_proposal());
-        assert!(prop.snapshot_epoch() == 3);
+        assert!(prop.snapshot_epoch() == staking::min_stake_epochs());
         assert!(prop.snapshot_min_vote_power() == 150);
         ts::return_shared(prop);
     };
@@ -1478,7 +1480,7 @@ fun spawn(sc: &mut Scenario, ou_id: ID, init: governance::GovernanceTypeInit): I
     let ticket = proposal::new_standalone_ticket_for_testing(
         ou_id,
         object::id_from_address(@0x1),
-        spawn_ou::new(init, string::utf8(b"Next"), string::utf8(b"")),
+        spawn_ou::new(init, string::utf8(b"Next"), string::utf8(b""), FREEZE_ADMIN),
         0,
         0,
     );
@@ -1486,6 +1488,20 @@ fun spawn(sc: &mut Scenario, ou_id: ID, init: governance::GovernanceTypeInit): I
     let successor = ou.status().successor_ou_id();
     ts::return_shared(ou);
     successor
+}
+
+#[test]
+fun spawn_ou_freeze_cap_goes_to_payload_admin_not_executor() {
+    let (mut sc, ou_id) = setup();
+    // OUTSIDER sends the execution; the payload names FREEZE_ADMIN.
+    sc.next_tx(OUTSIDER);
+    let successor = spawn(&mut sc, ou_id, governance::init_staked<SUI>(1, 1, 1, vector[]));
+    sc.next_tx(FREEZE_ADMIN);
+    let cap = sc.take_from_sender<armature::emergency::FreezeAdminCap>();
+    assert!(cap.admin_cap_ou_id() == successor);
+    sc.return_to_sender(cap);
+    assert!(!ts::has_most_recent_for_address<armature::emergency::FreezeAdminCap>(OUTSIDER));
+    sc.end();
 }
 
 #[test]

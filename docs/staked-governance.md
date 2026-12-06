@@ -38,7 +38,7 @@ The design, its risks and the decisions behind it are in the [design doc](https:
 
 ## Weights
 
-A proposal created in epoch `E` counts each delegate's weight as the lowest it stood at the end of epochs `E-3` to `E-1` (`staking::power_at`), and the OU's total the same way (`staking::total_at`). `MIN_STAKE_EPOCHS = 3`, `MAX_VOTING_EPOCHS = 14`; both assume ~1-day epochs (accepted by design). Stake added, moved or removed in `E` or later never affects that proposal; unstaking is instant. `total_snapshot_weight` is the OU's total stake at the snapshot, including delegates below `min_vote_power`.
+A proposal created in epoch `E` counts each delegate's weight as it stood at the end of epoch `E-1` (`staking::power_at`), and the OU's total the same way (`staking::total_at`). `MIN_STAKE_EPOCHS = 1`, `MAX_VOTING_EPOCHS = 14`; the latter assumes ~1-day epochs (accepted by design). A past snapshot stops flash loans and stops one stake voting through two delegates. It is one epoch, not more, because a longer window is still read only at epoch ends: tokens held across each epoch change for minutes would count in full, so a longer window adds latency without adding holding cost. Rented votes are answered by turnout, the execution delay and the freeze, not by stake age. Stake added, moved or removed in `E` or later never affects that proposal; unstaking is instant. `total_snapshot_weight` is the OU's total stake at the snapshot, including delegates below `min_vote_power`.
 
 ## Flow
 

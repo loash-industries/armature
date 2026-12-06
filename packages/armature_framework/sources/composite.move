@@ -542,13 +542,16 @@ public fun step_types(frame: &CompositeFrame): vector<TypeName> {
 // === Internal ===
 
 /// Compute the effective ProposalConfig for a composite as the component-wise
-/// max of the "Composite" base config and each step type's config. Early pass
-/// is on only if the base config and every step allow it.
+/// max of the "Composite" base config and each step type's config, including
+/// expiry_ms, so no step gets a shorter voting period than it would alone.
+/// propose_threshold stays the base config's. Early pass is on only if the
+/// base config and every step allow it.
 fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalConfig {
     let base = ou.type_config<CompositePayload>();
 
     let mut quorum = base.quorum();
     let mut approval_threshold = base.approval_threshold();
+    let mut expiry_ms = base.expiry_ms();
     let mut execution_delay_ms = base.execution_delay_ms();
     let mut cooldown_ms = base.cooldown_ms();
     let mut early_pass = base.early_pass();
@@ -563,6 +566,7 @@ fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalCo
         if (step_config.execution_delay_ms() > execution_delay_ms) {
             execution_delay_ms = step_config.execution_delay_ms()
         };
+        if (step_config.expiry_ms() > expiry_ms) { expiry_ms = step_config.expiry_ms() };
         if (step_config.cooldown_ms() > cooldown_ms) { cooldown_ms = step_config.cooldown_ms() };
         early_pass = early_pass && step_config.early_pass();
         i = i + 1;
@@ -572,7 +576,7 @@ fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalCo
         quorum,
         approval_threshold,
         base.propose_threshold(),
-        base.expiry_ms(),
+        expiry_ms,
         execution_delay_ms,
         cooldown_ms,
     ).with_early_pass(early_pass)

@@ -153,6 +153,7 @@ public fun execute_spawn_ou(ou: &mut OU, ticket: ExecutionTicket<SpawnOU>, ctx: 
         *payload.metadata_uri(),
         successor_floor,
         inherited_scope,
+        payload.freeze_admin(),
         ctx,
     );
 

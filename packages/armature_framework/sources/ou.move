@@ -360,19 +360,31 @@ public(package) fun create_with_floor(
     parent_floor: u64,
     ctx: &mut TxContext,
 ): ID {
-    create_with_floor_scoped(gov_init, name, metadata_uri, parent_floor, option::none(), ctx)
+    let creator = ctx.sender();
+    create_with_floor_scoped(
+        gov_init,
+        name,
+        metadata_uri,
+        parent_floor,
+        option::none(),
+        creator,
+        ctx,
+    )
 }
 
 /// `create_with_floor` for a SpawnOU successor. `inherited_scope` is the
 /// staked predecessor's scope when the successor is staked with the same coin
 /// (the SpawnOU handler decides); none gives a staked OU its own ID as scope.
-/// The only path that can give an OU an existing scope.
+/// The only path that can give an OU an existing scope. The FreezeAdminCap
+/// goes to `freeze_admin`, which the SpawnOU handler takes from the voted
+/// payload, never from the transaction sender.
 public(package) fun create_with_floor_scoped(
     gov_init: &GovernanceTypeInit,
     name: String,
     metadata_uri: String,
     parent_floor: u64,
     inherited_scope: Option<ID>,
+    freeze_admin: address,
     ctx: &mut TxContext,
 ): ID {
     let (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap) = build(
@@ -393,7 +405,7 @@ public(package) fun create_with_floor_scoped(
     charter::share(ou_charter);
     emergency::share(freeze);
 
-    emergency::transfer_admin_cap(freeze_admin_cap, ctx.sender());
+    emergency::transfer_admin_cap(freeze_admin_cap, freeze_admin);
 
     ou_id
 }
