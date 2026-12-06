@@ -77,6 +77,7 @@ fun spawn_ou_and_destroy_origin_e2e() {
             governance::init_board(vector[CREATOR, MEMBER_B]),
             string::utf8(b"Successor OU"),
             string::utf8(b"https://example.com/successor.png"),
+            CREATOR,
         );
 
         board_voting::submit_proposal(
@@ -665,6 +666,7 @@ fun migration_with_transfer_assets_e2e() {
             governance::init_board(vector[CREATOR, MEMBER_B]),
             string::utf8(b"Successor OU"),
             string::utf8(b"https://example.com/successor.png"),
+            CREATOR,
         );
         board_voting::submit_proposal(
             &ou,

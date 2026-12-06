@@ -135,11 +135,25 @@ public fun execute_spawn_ou(ou: &mut OU, ticket: ExecutionTicket<SpawnOU>, ctx: 
     // version floor.
     let ticket_floor = ticket.ticket_min_version();
     let successor_floor = if (ou.min_version() > ticket_floor) ou.min_version() else ticket_floor;
-    let successor_id = ou::create_with_floor(
-        payload.governance_init(),
+    // A staked successor with the same coin keeps its predecessor's scope, so
+    // stakes and delegations carry over with no restake and no new stake-age
+    // wait. This is the only path that can give an OU an existing scope.
+    let init = payload.governance_init();
+    let gov = ou.governance();
+    let inherited_scope = if (
+        gov.is_staked() && init.init_is_staked() && init.init_coin() == gov.staked_coin()
+    ) {
+        option::some(gov.staked_scope())
+    } else {
+        option::none()
+    };
+    let successor_id = ou::create_with_floor_scoped(
+        init,
         *payload.name(),
         *payload.metadata_uri(),
         successor_floor,
+        inherited_scope,
+        payload.freeze_admin(),
         ctx,
     );
 

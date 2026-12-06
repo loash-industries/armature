@@ -70,6 +70,10 @@ READONLY_GATED = {
     ("external_execution", "ticket_from_cap_readonly"),
     ("controller", "privileged_submit"),
     ("admin_ops", "propose_update_proposal_config"),
+    ("admin_ops", "propose_update_proposal_config_staked"),
+    ("staked_voting", "submit_proposal"),
+    ("staked_voting", "ticket_from_vote_readonly"),
+    ("staked_voting", "ticket_from_vote_by_executor_readonly"),
     # Seal key servers run seal_approve from any package version.
     ("encrypted_entry", "seal_approve"),
 }

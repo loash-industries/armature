@@ -204,6 +204,26 @@ fun update_proposal_config_with_type_admin() {
     });
 }
 
+#[test]
+fun set_staked_params_with_type_admin() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    ou::create(
+        &governance::init_staked<SUI>(1, 1, 1, vector[]),
+        string::utf8(b"Staked"),
+        string::utf8(b""),
+        scenario.ctx(),
+    );
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let r = only(&ou, permissions::type_admin());
+    ou.set_staked_params(5, 2, 100, vector[OTHER], &r);
+    done(r);
+    assert!(ou.governance().min_quorum() == 5);
+    assert!(ou.governance().executors() == vector[OTHER]);
+    test_scenario::return_shared(ou);
+    scenario.end();
+}
+
 // === ou: lifecycle ===
 
 #[test]

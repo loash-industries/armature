@@ -2,6 +2,8 @@
 
 All governance actions in Armature are encoded as typed proposal payloads. Each type must be enabled on the OU before it can be submitted, and is subject to the `ProposalConfig` (approval threshold, cooldown, quorum, permission bits) for that type.
 
+An OU is governed by a Board or by stake ([staked governance](staked-governance.md)). Staked OUs cannot enable the Board types below, hold the staked type-admin rule (quorum ≥ 40%, threshold ≥ 80%, execution delay ≥ 2 days, no early pass) on `EnableProposalType`, `EnableBypassType`, `UpdateProposalConfig`, `SetStakedParams` and `SpawnOU`, and cap every config's `expiry_ms` at 13 days.
+
 Each entry lists the **permission bits** the type needs (see [Permissions](#permissions) below) and its **floor**, the minimum `approval_threshold` any config for the type must meet. Framework types hold **fixed** bits (`ou::framework_permissions`) that no config can change. `armature_proposals` types must be enabled with the bits named by `armature_proposals::type_permissions`, or their handler aborts with `proposal::EPermissionDenied`.
 
 ---
@@ -31,11 +33,18 @@ Remove a proposal type from the OU's enabled set. The handler rejects attempts t
 ### `EnableBypassType` / `DisableBypassType`
 Enable a type and mint its `ExternalExecutionCap` into the vault (so it executes without a vote via `ticket_from_cap`), or extract and destroy the cap and disable the type. `EnableBypassType` sets the new type's bits from its payload config and checks 80% on the actual vote weights. Not available on SubOUs.
 
-**Bits:** `TYPE_ADMIN` + `VAULT_STORE` / `TYPE_ADMIN` + `VAULT_EXTRACT` (fixed). **Floor:** 80%.
+**Bits:** `TYPE_ADMIN` + `VAULT_STORE` / `TYPE_ADMIN` + `VAULT_EXTRACT` (fixed). **Floor:** 80%. On a staked OU the execution-time check is 32% of total stake (80% YES at 40% turnout).
+
+### `SetStakedParams`
+Staked OUs only. Replace the OU's `min_quorum`, `min_vote_power`, `min_propose_bps` and designated executors (at most 16). Zero minimums are refused. Open proposals keep the minimums they were created with. Seeded by default on staked OUs; cannot be enabled on a Board OU.
+
+**Bits:** `TYPE_ADMIN` (fixed). **Floor:** 80%, plus the staked type-admin rule.
 
 ---
 
 ## Board
+
+Board OUs only: a staked OU cannot enable these types, and the roster mutators abort on it (`governance::ENotBoardGovernance`).
 
 ### `AddMember`
 Add a single address to the OU's board. Lighter-weight alternative to `SetBoard` when only one address needs to be added.
