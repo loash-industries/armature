@@ -6,8 +6,11 @@ use armature::disable_proposal_type::{Self, DisableProposalType};
 use armature::enable_proposal_type::{Self, EnableProposalType};
 use armature::ou::{Self, OU};
 use armature::proposal::{Self, ExecutionRequest, ExecutionTicket};
+use armature::set_staked_params::{Self, SetStakedParams};
+use armature::staked_voting;
 use armature::update_metadata::{Self, UpdateMetadata};
 use armature::update_proposal_config::{Self, UpdateProposalConfig};
+use armature_staking::staking::{Delegate, DelegateCap, TotalStake};
 use std::string::String;
 use std::type_name::{Self, TypeName};
 use sui::clock::Clock;
@@ -121,7 +124,8 @@ public fun execute_update_proposal_config(
             .composable_allowed()
             .destroy_with_default(existing.composable_allowed()))
         .with_permissions(payload.permissions().destroy_with_default(existing.permissions()))
-        .with_borrow_scope(payload.borrow_scope().destroy_with_default(existing.borrow_scope()));
+        .with_borrow_scope(payload.borrow_scope().destroy_with_default(existing.borrow_scope()))
+        .with_early_pass(payload.early_pass().destroy_with_default(existing.early_pass()));
 
     assert_config_composability(&new_config);
 
@@ -137,6 +141,23 @@ public fun execute_update_proposal_config(
     });
 
     ticket.discharge(update_proposal_config::permit());
+}
+
+/// Execute a SetStakedParams proposal: replace a staked OU's minimum quorum,
+/// minimum vote power, minimum propose share and designated executors.
+public fun execute_set_staked_params(ou: &mut OU, ticket: ExecutionTicket<SetStakedParams>) {
+    ou.check_version_mut();
+    ticket.check_ticket_version();
+    assert!(ou.id() == ticket.ticket_ou_id(), EOuMismatch);
+    let payload = ticket.ticket_payload();
+    ou.set_staked_params<SetStakedParams>(
+        payload.min_quorum(),
+        payload.min_vote_power(),
+        payload.min_propose_bps(),
+        payload.executors(),
+        ticket.ticket_request(set_staked_params::permit()),
+    );
+    ticket.discharge(set_staked_params::permit());
 }
 
 /// Execute an UpdateMetadata proposal: update the OU charter's IPFS CID.
@@ -216,16 +237,50 @@ public fun propose_update_proposal_config(
     ctx: &mut TxContext,
 ) {
     ou.check_version();
+    ou.governance().assert_board();
+    assert_self_update_floor(ou, &payload);
+    board_voting::submit_proposal<UpdateProposalConfig>(ou, metadata_ipfs, payload, clock, ctx);
+}
+
+/// The staked counterpart of `propose_update_proposal_config`: the same
+/// submission-time floor, submitted through `staked_voting::submit_proposal`
+/// as `delegate`.
+#[allow(lint(share_owned, custom_state_change))]
+public fun propose_update_proposal_config_staked<T>(
+    ou: &OU,
+    delegate: &Delegate<T>,
+    cap: &DelegateCap,
+    total: &TotalStake<T>,
+    metadata_ipfs: Option<String>,
+    payload: UpdateProposalConfig,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    ou.check_version();
+    ou.governance().assert_staked();
+    assert_self_update_floor(ou, &payload);
+    staked_voting::submit_proposal<UpdateProposalConfig, T>(
+        ou,
+        delegate,
+        cap,
+        total,
+        metadata_ipfs,
+        payload,
+        clock,
+        ctx,
+    );
+}
+
+/// When the payload targets UpdateProposalConfig itself, the OU's current
+/// UpdateProposalConfig threshold must meet its 80% floor.
+fun assert_self_update_floor(ou: &OU, payload: &UpdateProposalConfig) {
     let self_type = type_name::with_defining_ids<UpdateProposalConfig>();
     let target = resolve_display_key(ou, &payload.target_type_key());
-
     if (target == self_type) {
         let config = ou.type_config_by_name(&self_type);
         let floor = ou::min_approval_threshold_for_type(&self_type);
         assert!(config.approval_threshold() >= floor, EFloorNotMet);
     };
-
-    board_voting::submit_proposal<UpdateProposalConfig>(ou, metadata_ipfs, payload, clock, ctx);
 }
 
 // === Internal ===

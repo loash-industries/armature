@@ -142,7 +142,7 @@ fun enforce_proposal_version_retired() {
 // === board_voting ===
 
 #[test, expected_failure(abort_code = version::EVersionRetired)]
-fun submit_proposal_retired() {
+fun submit_proposal_retired_board_voting() {
     let (mut sc, _) = begin();
     let clock = clock::create_for_testing(sc.ctx());
     let ou = retired_ou(&sc);
@@ -152,7 +152,7 @@ fun submit_proposal_retired() {
 
 /// The proposal's floor is raised; it is checked before the (live) OU.
 #[test, expected_failure(abort_code = version::EVersionRetired)]
-fun vote_retired() {
+fun vote_retired_board_voting() {
     let (mut sc, ou_id) = begin();
     share_proposal(&mut sc, ou_id);
     let clock = clock::create_for_testing(sc.ctx());
@@ -197,7 +197,7 @@ fun submit_vote_execute_readonly_retired() {
 }
 
 #[test, expected_failure(abort_code = version::EVersionRetired)]
-fun ticket_from_vote_retired() {
+fun ticket_from_vote_retired_board_voting() {
     let (mut sc, ou_id) = begin();
     share_proposal(&mut sc, ou_id);
     let clock = clock::create_for_testing(sc.ctx());
@@ -209,7 +209,7 @@ fun ticket_from_vote_retired() {
 }
 
 #[test, expected_failure(abort_code = version::EVersionRetired)]
-fun ticket_from_vote_readonly_retired() {
+fun ticket_from_vote_readonly_retired_board_voting() {
     let (mut sc, ou_id) = begin();
     share_proposal(&mut sc, ou_id);
     let clock = clock::create_for_testing(sc.ctx());
@@ -400,7 +400,7 @@ fun add_update_proposal_config_step_retired() {
 }
 
 #[test, expected_failure(abort_code = version::EVersionRetired)]
-fun submit_composite_retired() {
+fun submit_composite_retired_composite() {
     let (mut sc, ou_id) = begin();
     let clock = clock::create_for_testing(sc.ctx());
     let frame = composite::new_frame(ou_id, sc.ctx());

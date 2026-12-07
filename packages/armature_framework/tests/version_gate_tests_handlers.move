@@ -210,7 +210,12 @@ fun execute_create_subou_retired() {
 fun execute_spawn_ou_retired() {
     let (mut sc, ou_id) = begin();
     let mut ou = retired_ou(&sc);
-    let payload = spawn_ou::new(governance::init_board(vector[creator()]), s(b"Next"), s(b"u"));
+    let payload = spawn_ou::new(
+        governance::init_board(vector[creator()]),
+        s(b"Next"),
+        s(b"u"),
+        creator(),
+    );
     lifecycle_ops::execute_spawn_ou(&mut ou, ticket(ou_id, payload), sc.ctx());
     abort
 }

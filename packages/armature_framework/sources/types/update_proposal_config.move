@@ -20,6 +20,9 @@ public struct UpdateProposalConfig has drop, store {
     composable_allowed: Option<bool>,
     permissions: Option<u64>,
     borrow_scope: Option<vector<TypeName>>,
+    /// Staked OUs: whether the target type may pass early. None leaves the
+    /// target's value unchanged.
+    early_pass: Option<bool>,
 }
 
 // === Constructor ===
@@ -45,12 +48,19 @@ public fun new(
         composable_allowed,
         permissions: option::none(),
         borrow_scope: option::none(),
+        early_pass: option::none(),
     }
 }
 
 /// Also replace the target type's permission bits with `bits`.
 public fun with_permissions(mut self: UpdateProposalConfig, bits: u64): UpdateProposalConfig {
     self.permissions = option::some(bits);
+    self
+}
+
+/// Also set whether the target type may pass early (staked OUs).
+public fun with_early_pass(mut self: UpdateProposalConfig, allowed: bool): UpdateProposalConfig {
+    self.early_pass = option::some(allowed);
     self
 }
 
@@ -86,6 +96,8 @@ public fun permissions(self: &UpdateProposalConfig): Option<u64> { self.permissi
 public fun borrow_scope(self: &UpdateProposalConfig): Option<vector<TypeName>> {
     self.borrow_scope
 }
+
+public fun early_pass(self: &UpdateProposalConfig): Option<bool> { self.early_pass }
 
 // === Handler authority ===
 
