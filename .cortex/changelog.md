@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08 — add AdoptUpgradeCap proposal to store package UpgradeCaps in a CapabilityVault
+
+- Added `armature_proposals::adopt_upgrade_cap` with executor `upgrade_ops::execute_adopt_upgrade_cap`: a vote-gated proposal that puts a package's UpgradeCap into an OU's CapabilityVault (`VAULT_STORE`). The executor passes the cap by value and the handler aborts with `ECapIdMismatch` unless it is the voted cap, or `EPackageMismatch` unless it belongs to the voted package; execution emits `UpgradeCapAdopted`. This gives the first production path for storing an UpgradeCap, making `ProposeUpgrade` usable (e.g. a release sub-OU holding caps with signer-api's address on its board). Also hardened `propose_upgrade`: `execute_propose_upgrade` now aborts with `EPackageMismatch` unless the loaned cap upgrades `payload.package_id`. Added tests in `tests/upgrade_ops_tests.move` and `tests/type_permission_tests.move`, and updated `docs/` and `specs/` tables.
+
 ## 2026-12-08 — add CreateConfiguredSubOU framework proposal type
 
 - Added the `CreateConfiguredSubOU` proposal type in `ou.move` (`ou::new_create_configured_subou`, `ccs_*` accessors, `create_configured_subou_permit`), which creates a SubOU like `CreateSubOU` but applies a vector of `ProposalTypeInit` overrides to the new SubOU's slots, so a parent OU can vote a SubOU into existence with its proposal types pre-enabled and configured. The payload lives in `ou` (rather than its own module) because it holds `ProposalTypeInit` and `ou` must name it.

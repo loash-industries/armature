@@ -39,6 +39,9 @@ public fun burn_coin(): u64 { permissions::treasury_withdraw() | permissions::va
 /// ReturnCurrencyCap<T>: extracts the TreasuryCap.
 public fun return_currency_cap(): u64 { permissions::vault_extract() }
 
+/// AdoptUpgradeCap: stores the UpgradeCap in the capability vault.
+public fun adopt_upgrade_cap(): u64 { permissions::vault_store() }
+
 /// ProposeUpgrade: loans the UpgradeCap.
 public fun propose_upgrade(): u64 { permissions::vault_borrow() }
 

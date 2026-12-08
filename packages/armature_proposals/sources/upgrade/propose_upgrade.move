@@ -20,6 +20,8 @@ public fun new(cap_id: ID, package_id: ID, digest: vector<u8>, policy: u8): Prop
 
 public fun cap_id(self: &ProposeUpgrade): ID { self.cap_id }
 
+/// The package's current ID (`package::upgrade_package`), the version being
+/// upgraded. `execute_propose_upgrade` aborts unless the cap matches it.
 public fun package_id(self: &ProposeUpgrade): ID { self.package_id }
 
 public fun digest(self: &ProposeUpgrade): &vector<u8> { &self.digest }

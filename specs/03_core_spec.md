@@ -207,7 +207,7 @@ armature_proposals/  (armature_proposals::)  -- first-party extension; asset ope
 ├── treasury/               // SendCoin, SendCoinToOU, SendSmallPayment; treasury_ops
 ├── currency/               // AdoptCurrency, MintCoin, MintAllowance, ConfigureMintAllowance, BurnCoin, ReturnCurrencyCap; currency_ops
 ├── subou/                 // TransferCapToSubOU, ReclaimCapFromSubOU, Pause/UnpauseSubOUExecution, ControllerBatch{Add,Remove}Members; subou_ops
-├── upgrade/                // ProposeUpgrade; upgrade_ops
+├── upgrade/                // AdoptUpgradeCap, ProposeUpgrade; upgrade_ops
 └── type_permissions.move   // the bits and borrow scope each type needs when enabled
 
 armature_world_bridge/  (armature_world_bridge::)  -- first-party extension; EVE Frontier integration
@@ -495,6 +495,7 @@ Proposed on the controller OU; the SubOU-side effect runs on a privileged reques
 
 | Type | Default |
 |---|---|
+| `AdoptUpgradeCap` (stores an `UpgradeCap` passed by value) | ⬜ |
 | `ProposeUpgrade` (loans the `UpgradeCap`; `commit_upgrade` returns it in the same PTB) | ⬜ |
 
 ### 5.9 World Bridge (`armature_world_bridge`)

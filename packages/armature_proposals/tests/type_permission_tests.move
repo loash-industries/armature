@@ -23,6 +23,7 @@ use armature::proposal::{Self, ProposalConfig};
 use armature::treasury_vault::TreasuryVault;
 use armature::tribe;
 use armature_proposals::adopt_currency::{Self, AdoptCurrency};
+use armature_proposals::adopt_upgrade_cap::{Self, AdoptUpgradeCap};
 use armature_proposals::burn_coin::{Self, BurnCoin};
 use armature_proposals::configure_mint_allowance::{Self, ConfigureMintAllowance};
 use armature_proposals::controller_batch_add_members::{Self, ControllerBatchAddMembers};
@@ -426,6 +427,30 @@ fun return_currency_cap_grant() { return_currency_cap!(type_permissions::return_
 fun return_currency_cap_needs_vault_extract() { return_currency_cap!(0) }
 
 // === Upgrade ===
+
+macro fun adopt_upgrade_cap($bits: u64) {
+    run!<AdoptUpgradeCap>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
+        let package_id = object::id_from_address(@0xABC1);
+        let cap = package::test_publish(package_id, ctx);
+        let cap_id = object::id(&cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            adopt_upgrade_cap::new(cap_id, package_id),
+            freeze,
+            clock,
+            ctx,
+        );
+        upgrade_ops::execute_adopt_upgrade_cap(vault, cap, ticket);
+        assert!(vault.contains(cap_id));
+    });
+}
+
+#[test]
+fun adopt_upgrade_cap_grant() { adopt_upgrade_cap!(type_permissions::adopt_upgrade_cap()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun adopt_upgrade_cap_needs_vault_store() { adopt_upgrade_cap!(0) }
 
 macro fun propose_upgrade($bits: u64, $scope: vector<TypeName>) {
     run!<ProposeUpgrade>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {
