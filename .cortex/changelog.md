@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08 — document the rationale behind bypass_forbidden_scope in external_execution
+
+- Added comments in `packages/armature_framework/sources/external_execution.move` and expanded `docs/proposal-types.md` explaining why `bypass_forbidden_scope` holds only `UpgradeCap` and `SubOUControl`: these are the two caps that can rewrite or escape the framework's own rules, so they are banned from bypass. Other vault-held caps (`FreezeAdminCap`, `TreasuryCap<T>`, world `OwnerCap`s) act within the rules and are deliberately left to each OU's 80% vote, optionally pinned with `borrow_ids`; such a bypass is only as safe as the extension's `Permit<P>` rule. Comment and docs only; no code change.
+
 ## 2026-12-08 — forbid bypass for borrow scopes holding UpgradeCap or SubOUControl
 
 - Added bypass-safe borrow scope checks in `external_execution.move`: `execute_enable_bypass_type` refuses to bypass-enable, and every `ticket_from_cap`/`ticket_from_cap_readonly` mint refuses to mint bypass tickets for, any type whose ProposalConfig `borrow_scope` holds `sui::package::UpgradeCap` or `SubOUControl`, via the new public `bypass_forbidden_scope()` (error `EBypassForbiddenScope = 16`), mirroring `bypass_forbidden_bits`. Since `capability_vault` checks the scope on every borrow and loan, no no-vote path can now loan an UpgradeCap (arbitrary package upgrade) or a SubOUControl, regardless of who can produce `Permit<P>`. Defense in depth found while security-reviewing PR #190 (AdoptUpgradeCap); no existing bypass type borrows either type. Tests: `execute_enable_bypass_type_forbidden_scope_aborts`, `ticket_from_cap_forbidden_scope_aborts`; the enable-bypass forbidden-bits test body moved into an `enable_dummy_bypass_with(config)` helper. Framework 767/767, proposals, world_bridge, external_type_tests pass; docs and specs updated.

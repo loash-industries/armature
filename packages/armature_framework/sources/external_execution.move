@@ -99,6 +99,15 @@ public fun bypass_forbidden_bits(): u64 {
 /// a package to code of the executor's choosing; a loaned `SubOUControl`
 /// drives the SubOU. Both stay behind a vote whatever module mints bypass
 /// tickets, since this does not rely on who holds `Permit<P>`.
+///
+/// The list holds only caps that rewrite the framework's rules (`UpgradeCap`
+/// replaces the code that enforces them) or escape them (`SubOUControl`
+/// yields privileged requests that skip the child's bits and scopes). Other
+/// caps a vault may hold, such as `FreezeAdminCap`, `TreasuryCap<T>` or world
+/// `OwnerCap`s, act within the rules and are left out on purpose: an OU may
+/// grant one to a bypass type by an 80% vote, optionally pinned with
+/// `borrow_ids`. Such a bypass is only as safe as the extension's rule for
+/// producing `Permit<P>`, which the OU's config does not control.
 public fun bypass_forbidden_scope(): vector<TypeName> {
     vector[type_name::with_defining_ids<UpgradeCap>(), type_name::with_defining_ids<SubOUControl>()]
 }
