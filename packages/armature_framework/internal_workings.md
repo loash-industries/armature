@@ -215,7 +215,8 @@ Handlers for framework types live in `armature_framework/sources/handlers` (only
 | `subou_ops` | `ReclaimCapFromSubOU` | `loan_cap()` + `controller::privileged_extract()` + `store_cap()` | `reclaim_cap_from_subou()` = VAULT_BORROW + VAULT_STORE, scope `subou_control_scope()` = [`SubOUControl`] |
 | `subou_ops` | `PauseSubOUExecution`, `UnpauseSubOUExecution`, `ControllerBatch{Add,Remove}Members` | `loan_cap()` (SubOUControl), then SubOU mutators on a privileged request | `subou_control()` = VAULT_BORROW, scope [`SubOUControl`] |
 | `lifecycle_ops` (framework) | `CreateSubOU`, `CreateConfiguredSubOU`, `SpawnOU`, `SpinOutSubOU`, `TransferAssets` | vault / `set_migrating` / controller calls | fixed |
-| `upgrade_ops` | `ProposeUpgrade` | `capability_vault::loan_cap()` (UpgradeCap) | `propose_upgrade()` = VAULT_BORROW, scope `propose_upgrade_scope()` = [`UpgradeCap`] |
+| `upgrade_ops` | `AdoptUpgradeCap` | `capability_vault::store_cap()` (UpgradeCap passed by value; ID and package checked against the payload) | `adopt_upgrade_cap()` = VAULT_STORE |
+| `upgrade_ops` | `ProposeUpgrade` | `capability_vault::loan_cap()` (UpgradeCap; package checked against the payload) | `propose_upgrade()` = VAULT_BORROW, scope `propose_upgrade_scope()` = [`UpgradeCap`] |
 
 Every handler follows the same pattern:
 1. Accept `ExecutionTicket<P>` from a mint path (§1)
