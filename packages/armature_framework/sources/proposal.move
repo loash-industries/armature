@@ -438,6 +438,17 @@ public fun ids_allow(ids: &vector<ID>, cap_id: ID): bool {
 /// OU checks who may write one when it is stored, and treats any change to
 /// the set of IDs like a borrow-scope change.
 public fun with_borrow_ids(mut self: ProposalConfig, ids: vector<ID>): ProposalConfig {
+    assert_valid_borrow_ids(&ids);
+    self.borrow_ids = ids;
+    self
+}
+
+/// Abort unless `ids` is a valid borrow-ID set: at most MAX_BORROW_IDS
+/// (ETooManyBorrowIds) and no ID twice (EDuplicateBorrowId). Everything that
+/// builds a list of borrow IDs runs this (`with_borrow_ids` here and on the
+/// UpdateProposalConfig payload), so a bad list fails when it is built, not
+/// when a passed proposal executes.
+public(package) fun assert_valid_borrow_ids(ids: &vector<ID>) {
     let n = ids.length();
     assert!(n <= MAX_BORROW_IDS, ETooManyBorrowIds);
     let mut i = 0;
@@ -449,8 +460,6 @@ public fun with_borrow_ids(mut self: ProposalConfig, ids: vector<ID>): ProposalC
         };
         i = i + 1;
     };
-    self.borrow_ids = ids;
-    self
 }
 
 public fun max_borrow_ids(): u64 { MAX_BORROW_IDS }

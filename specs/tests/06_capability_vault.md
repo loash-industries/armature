@@ -127,7 +127,7 @@ fun extract_cap_needs_vault_extract() {
 
 ### Borrowing is limited to the request's borrow scope
 
-**Requirement:** `borrow_cap`, `borrow_cap_mut` and `loan_cap` call `proposal::assert_may_borrow(req, &type_name::with_defining_ids<T>())` after the `VAULT_BORROW` check and abort `proposal::EBorrowScopeDenied` unless `T` is in the request's `borrow_scope` or the request is privileged. The scope comes from `P`'s slot when the request is minted; an empty scope borrows nothing. Framework types hold a fixed scope (`SpinOutSubOU`: `[SubOUControl]`; all others empty); extension types publish theirs in `armature_proposals::type_permissions` (e.g. `currency_scope<T>()` = `[TreasuryCap<T>]`, `subou_control_scope()` = `[SubOUControl]`).
+**Requirement:** `borrow_cap`, `borrow_cap_mut` and `loan_cap` call `proposal::assert_may_borrow(req, &type_name::with_defining_ids<T>(), cap_id)` after the `VAULT_BORROW` check and abort `proposal::EBorrowScopeDenied` unless `T` is in the request's `borrow_scope` or the request is privileged. If the request's `borrow_ids` are non-empty, `cap_id` must also be listed (`proposal::EBorrowIdDenied`; see `borrow_id_tests`). The scope comes from `P`'s slot when the request is minted; an empty scope borrows nothing. Framework types hold a fixed scope (`SpinOutSubOU`: `[SubOUControl]`; all others empty); extension types publish theirs in `armature_proposals::type_permissions` (e.g. `currency_scope<T>()` = `[TreasuryCap<T>]`, `subou_control_scope()` = `[SubOUControl]`).
 
 **Why it matters:** `VAULT_BORROW` alone would let a type that mints one coin reach the `UpgradeCap` or a `SubOUControl` in the same vault.
 

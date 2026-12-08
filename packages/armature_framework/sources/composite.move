@@ -17,7 +17,7 @@ module armature::composite;
 use armature::composite_payload::{Self, CompositePayload};
 use armature::emergency::EmergencyFreeze;
 use armature::enable_proposal_type::EnableProposalType;
-use armature::ou::OU;
+use armature::ou::{Self, OU};
 use armature::proposal::{Self, ExecutionTicket, ProposalConfig};
 use armature::update_proposal_config::UpdateProposalConfig;
 use armature::version;
@@ -185,6 +185,13 @@ public fun add_step<P: store>(frame: &mut CompositeFrame, ou: &OU, payload: P) {
 /// add_step for an EnableProposalType step. Aborts with EGrantInComposite if
 /// the new type's config holds any permission bits, a borrow scope or borrow
 /// IDs: grant them with a standalone vote instead.
+///
+/// It also aborts if the type being enabled is a framework type with fixed
+/// bits or a fixed borrow scope. `ou::enable_proposal_type` gives such a type
+/// its fixed grant whatever the config says, so an empty config is still a
+/// grant. Without this a composite could re-enable a disabled SpinOutSubOU
+/// or TransferAssets, and SpinOutSubOU would come back without the borrow
+/// IDs it was pinned to.
 public fun add_enable_proposal_type_step(
     frame: &mut CompositeFrame,
     ou: &OU,
@@ -195,6 +202,12 @@ public fun add_enable_proposal_type_step(
     assert!(payload.config().permissions() == 0, EGrantInComposite);
     assert!(payload.config().borrow_scope().is_empty(), EGrantInComposite);
     assert!(payload.config().borrow_ids().is_empty(), EGrantInComposite);
+    let new_type = payload.type_name();
+    assert!(
+        ou::framework_permissions(&new_type) == 0
+            && ou::framework_borrow_scope(&new_type).is_empty(),
+        EGrantInComposite,
+    );
     add_step_unchecked(frame, ou, payload);
 }
 

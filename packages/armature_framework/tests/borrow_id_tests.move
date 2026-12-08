@@ -13,6 +13,7 @@ use armature::composite::{Self, CompositeFrame};
 use armature::composite_payload::CompositePayload;
 use armature::create_subou::{Self, CreateSubOU};
 use armature::emergency::{EmergencyFreeze, FreezeAdminCap};
+use armature::enable_proposal_type;
 use armature::external_execution;
 use armature::governance;
 use armature::lifecycle_ops;
@@ -618,6 +619,26 @@ fun composite_step_may_restate_ids_in_any_order() {
     scenario.end();
 }
 
+#[test, expected_failure(abort_code = composite::EGrantInComposite)]
+/// A disabled SpinOutSubOU cannot come back through a composite. Enabling it
+/// restores its fixed VAULT_BORROW and SubOUControl scope with no borrow IDs,
+/// whatever the step's config says, so it would return without the pin it
+/// held before.
+fun composite_cannot_reenable_spin_out() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_ou(&mut scenario);
+    scenario.next_tx(CREATOR);
+    let ou = scenario.take_shared<OU>();
+    let mut frame = composite::new_frame(ou.id(), scenario.ctx());
+    let payload = enable_proposal_type::new(
+        b"SpinOutSubOU".to_ascii_string(),
+        type_name::with_defining_ids<SpinOutSubOU>(),
+        proposal::new_config(8_000, 10_000, 0, 604_800_000, 0, 0),
+    );
+    composite::add_enable_proposal_type_step(&mut frame, &ou, payload);
+    abort 0
+}
+
 // === The IDs are a set ===
 
 #[test]
@@ -663,6 +684,52 @@ fun too_many_ids_abort() {
         i = i + 1;
     };
     proposal::new_config(1, 8_000, 0, 604_800_000, 0, 0).with_borrow_ids(ids);
+}
+
+/// An UpdateProposalConfig payload for `Pinned` that changes nothing yet.
+fun blank_update(): UpdateProposalConfig {
+    update_proposal_config::new(
+        b"Pinned".to_ascii_string(),
+        option::none(),
+        option::none(),
+        option::none(),
+        option::none(),
+        option::none(),
+        option::none(),
+        option::none(),
+    )
+}
+
+#[test, expected_failure(abort_code = proposal::EDuplicateBorrowId)]
+/// The UpdateProposalConfig payload checks its IDs when it is built, so a
+/// list the handler would refuse fails at submission, not after the vote.
+fun update_payload_duplicate_ids_abort() {
+    let a = object::id_from_address(@0x1);
+    blank_update().with_borrow_ids(vector[a, a]);
+}
+
+#[test, expected_failure(abort_code = proposal::ETooManyBorrowIds)]
+fun update_payload_too_many_ids_abort() {
+    let mut ids = vector[];
+    let mut i = 0;
+    while (i <= proposal::max_borrow_ids()) {
+        ids.push_back(object::id_from_address(sui::address::from_u256((i + 1) as u256)));
+        i = i + 1;
+    };
+    blank_update().with_borrow_ids(ids);
+}
+
+#[test]
+/// The payload still takes a full list, and an empty one to clear the IDs.
+fun update_payload_accepts_valid_ids() {
+    let mut ids = vector[];
+    let mut i = 0;
+    while (i < proposal::max_borrow_ids()) {
+        ids.push_back(object::id_from_address(sui::address::from_u256((i + 1) as u256)));
+        i = i + 1;
+    };
+    assert!(blank_update().with_borrow_ids(ids).borrow_ids() == option::some(ids));
+    assert!(blank_update().with_borrow_ids(vector[]).borrow_ids() == option::some(vector[]));
 }
 
 #[test]

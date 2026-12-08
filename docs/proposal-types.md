@@ -21,7 +21,7 @@ Update one or more `ProposalConfig` fields (approval threshold, cooldown, quorum
 **Bits:** `TYPE_ADMIN` (fixed). **Floor:** 80%.
 
 ### `EnableProposalType`
-Add a new proposal type to the OU's enabled set and bind the canonical Move type to the type key, preventing future substitution. The payload's config sets the new type's bits. Enforces an 80% approval floor (on its own config, and at submission). Cannot be disabled. Composites must use `add_enable_proposal_type_step`, which refuses a config with bits.
+Add a new proposal type to the OU's enabled set and bind the canonical Move type to the type key, preventing future substitution. The payload's config sets the new type's bits. Enforces an 80% approval floor (on its own config, and at submission). Cannot be disabled. Composites must use `add_enable_proposal_type_step`, which refuses a config with bits, a borrow scope or borrow IDs, and refuses to enable a framework type that holds fixed bits (enabling one grants those bits whatever the config says). Both abort `EGrantInComposite`.
 
 **Bits:** `TYPE_ADMIN` (fixed). **Floor:** 80%.
 

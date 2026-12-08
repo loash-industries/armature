@@ -624,6 +624,22 @@ fun composite_enable_step_with_borrow_ids_aborts() {
 }
 
 #[test, expected_failure(abort_code = composite::EGrantInComposite)]
+/// A framework type gets its fixed bits when it is enabled, whatever its
+/// config says, so enabling one is a grant even with an empty config.
+fun composite_enable_step_for_framework_type_aborts() {
+    with_ou!(|ou| {
+        let mut frame = composite::new_frame(ou.id(), &mut tx_context::dummy());
+        let payload = enable_proposal_type::new(
+            b"SpawnOU".to_ascii_string(),
+            type_name::with_defining_ids<armature::spawn_ou::SpawnOU>(),
+            config_at(8_000, 0),
+        );
+        composite::add_enable_proposal_type_step(&mut frame, ou, payload);
+        abort 0
+    });
+}
+
+#[test, expected_failure(abort_code = composite::EGrantInComposite)]
 /// An UpdateProposalConfig step may not change the target's borrow IDs.
 fun composite_update_step_changing_borrow_ids_aborts() {
     with_ou!(|ou| {

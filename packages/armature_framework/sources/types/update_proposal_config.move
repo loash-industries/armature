@@ -1,5 +1,6 @@
 module armature::update_proposal_config;
 
+use armature::proposal;
 use std::internal::{Self, Permit};
 use std::type_name::TypeName;
 
@@ -79,8 +80,12 @@ public fun with_borrow_scope(
 }
 
 /// Also replace the target type's borrow IDs with `ids`. An empty vector
-/// clears the ID restriction, leaving only the borrow scope.
+/// clears the ID restriction, leaving only the borrow scope. Aborts like
+/// `ProposalConfig::with_borrow_ids` (proposal::ETooManyBorrowIds,
+/// proposal::EDuplicateBorrowId), so a list the handler would refuse cannot
+/// be submitted and voted on.
 public fun with_borrow_ids(mut self: UpdateProposalConfig, ids: vector<ID>): UpdateProposalConfig {
+    proposal::assert_valid_borrow_ids(&ids);
     self.borrow_ids = option::some(ids);
     self
 }
