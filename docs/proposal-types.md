@@ -253,6 +253,8 @@ Borrow IDs, like the scope, limit only `borrow_cap`, `borrow_cap_mut` and `loan_
 
 A bypass-enabled type may never hold `TYPE_ADMIN`, `MIGRATE`, `VAULT_EXTRACT` or `FREEZE` (`external_execution::bypass_forbidden_bits`, `EBypassForbiddenBits`, 15). Each changes who may do what, and a path that executes without a vote must not change that. `EnableBypassType` refuses such a config, and `ticket_from_cap` refuses to mint for a slot that holds one, so a later `UpdateProposalConfig` grant cannot open it either.
 
+Likewise, a bypass-enabled type's borrow scope may never hold `UpgradeCap` or `SubOUControl` (`external_execution::bypass_forbidden_scope`, `EBypassForbiddenScope`, 16). The vault checks the scope on every borrow and loan, so no bypass ticket can upgrade a package or drive a SubOU, whichever module mints it.
+
 ### For integrators (third-party types)
 
 - **Request bits, and a borrow scope, in the enabling config.** Set them with `proposal::new_config(...).with_permissions(bits).with_borrow_scope(caps)` in the `EnableProposalType` / `EnableBypassType` payload, or in a `ProposalTypeInit` override at OU creation. Ask for exactly what your handler's mutators need, list exactly the cap types it borrows, and set `approval_threshold` to at least `ou::permission_floor(bits)`. Publish functions returning your bits and scope, as `type_permissions` and `autojoin_ops::autojoin_permissions()` (= `BOARD_ADD`) do.

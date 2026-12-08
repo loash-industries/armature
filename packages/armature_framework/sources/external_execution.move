@@ -18,7 +18,7 @@
 /// of type `P` execute via this path, regardless of the extension package.
 module armature::external_execution;
 
-use armature::capability_vault::CapabilityVault;
+use armature::capability_vault::{CapabilityVault, SubOUControl};
 use armature::disable_bypass_type::{Self, DisableBypassType};
 use armature::emergency::EmergencyFreeze;
 use armature::enable_bypass_type::{Self, EnableBypassType};
@@ -31,6 +31,7 @@ use std::string::String;
 use std::type_name::{Self, TypeName};
 use sui::clock::Clock;
 use sui::event;
+use sui::package::UpgradeCap;
 
 // === Errors ===
 
@@ -58,6 +59,9 @@ const ECooldownRequiresMutableOU: u64 = 14;
 /// freeze). Checked when the bypass is enabled and again at every mint, so a
 /// later UpdateProposalConfig grant cannot open it either.
 const EBypassForbiddenBits: u64 = 15;
+/// The type's borrow scope holds a type in `bypass_forbidden_scope`. Checked
+/// when the bypass is enabled and again at every mint, like the bits.
+const EBypassForbiddenScope: u64 = 16;
 
 // === Constants ===
 
@@ -87,6 +91,16 @@ public fun bypass_forbidden_bits(): u64 {
         | permissions::migrate()
         | permissions::vault_extract()
         | permissions::emergency_freeze()
+}
+
+/// Capability types a bypass-enabled type may never hold in its borrow scope,
+/// so a bypass request can never borrow or loan one (`capability_vault`
+/// checks the scope on every borrow and loan). A loaned `UpgradeCap` upgrades
+/// a package to code of the executor's choosing; a loaned `SubOUControl`
+/// drives the SubOU. Both stay behind a vote whatever module mints bypass
+/// tickets, since this does not rely on who holds `Permit<P>`.
+public fun bypass_forbidden_scope(): vector<TypeName> {
+    vector[type_name::with_defining_ids<UpgradeCap>(), type_name::with_defining_ids<SubOUControl>()]
 }
 
 // === Events ===
@@ -260,6 +274,7 @@ public fun execute_enable_bypass_type<NewType: store>(
     // committed. A bypass type with cooldown_ms > 0 must not be composable.
     assert!(config.cooldown_ms() == 0 || !config.composable_allowed(), EComposableCooldownConflict);
     assert_bypass_safe_bits(config.permissions());
+    assert_bypass_safe_scope(&config);
 
     if (ou.controller_cap_id().is_some()) {
         assert!(!ou::is_subou_blocked_type(&new_type), ESubOUBlockedType);
@@ -338,7 +353,9 @@ fun ticket_from_cap_core<P: store>(
     assert!(!ou.is_controller_paused(), EControllerPaused);
 
     let display_key = ou.type_display_key_by_name(&name);
-    assert_bypass_safe_bits(ou.type_config_by_name(&name).permissions());
+    let config = ou.type_config_by_name(&name);
+    assert_bypass_safe_bits(config.permissions());
+    assert_bypass_safe_scope(&config);
     freeze.assert_not_frozen<P>(ou.id(), clock);
 
     let now = clock.timestamp_ms();
@@ -376,6 +393,12 @@ fun ticket_from_cap_core<P: store>(
 /// Abort with EBypassForbiddenBits if `bits` holds any of `bypass_forbidden_bits`.
 fun assert_bypass_safe_bits(bits: u64) {
     assert!(bits & bypass_forbidden_bits() == 0, EBypassForbiddenBits);
+}
+
+/// Abort with EBypassForbiddenScope if `config` may borrow any of
+/// `bypass_forbidden_scope`.
+fun assert_bypass_safe_scope(config: &ProposalConfig) {
+    bypass_forbidden_scope().do!(|t| assert!(!config.may_borrow(&t), EBypassForbiddenScope));
 }
 
 /// Refuse to bypass-enable the bypass meta-types themselves.

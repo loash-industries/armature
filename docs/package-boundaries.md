@@ -117,6 +117,10 @@ Two framework rules make this safe by construction rather than by review:
   A path that executes without a vote must not change the authority graph.
   Checked when the bypass is enabled and again on every mint, so a later
   `UpdateProposalConfig` grant cannot open it either.
+- **Bypass-safe scope.** A bypass-enabled type's `borrow_scope` may never hold
+  `UpgradeCap` or `SubOUControl` (`external_execution::bypass_forbidden_scope`),
+  so no path without a vote can loan a package's upgrade authority or drive a
+  SubOU. Checked at the same two points as the bits.
 - **Borrow scope.** A `VAULT_BORROW` type reaches only the cap types in its
   `borrow_scope`, whatever its handler does. `MintAllowance<T>` is scoped to
   `TreasuryCap<T>` and cannot reach the `UpgradeCap` or a `SubOUControl` in
