@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-08 — borrow-ID review follow-up: SpinOutSubOU attribution, test count, override docs
+
+- Rewrote the 2026-12-05 SpinOutSubOU changelog entry: the `ESubOUMismatch` / `EFreezeCapMismatch` binding checks reached `cycle-8` through a separate port, so the entry now credits the borrow-ID change only with its pinned SpinOutSubOU tests and docs. Corrected the borrow-ID entry's test count to `armature_framework` 757/757.
+- Documented in `docs/proposal-types.md` and `internal_workings.md` §9.1a that `apply_type_overrides`, for a type already enabled, keeps the slot's borrow IDs (like its bits and scope) and ignores the override's, while an override that adds a type stores its IDs as given. No code change.
+
 ## 2026-12-08 — close PR #184 review gaps: composable-cooldown rule, composite propose_threshold check, migration-locked TransferAssets
 
 - Extended the composable/cooldown conflict (`ou::EComposableCooldownConflict`, 35) to all config writers: `ou::enable_proposal_type` and `ou::update_proposal_config` now refuse a config that is both composable and has a cooldown, covering SpinOutSubOU payload configs and third-party TYPE_ADMIN types as `docs/unify_invocation_impl.md` requires.
@@ -25,6 +30,28 @@
 - No behaviour change. Controller pause cannot happen on a staked OU today (only a SubOU has a controller, and staked SubOUs are refused); `staked_voting::ticket_core` keeps the check and says so.
 - `docs/staked-governance.md` gains "Emergency controls" and "Dependent packages". Nothing on a staked OU executes before its voting period ends, so `PauseSubOUExecution` and `UnfreezeProposalType` are not emergency tools there: a fast pause belongs to a Board security OU acting as the SubOU's controller, and the `FreezeAdminCap` to a multisig. `ou::is_governance_member` is false for every address on a staked OU, so in `armature_vault` and `armature_trading` an `Ou` principal naming one admits nobody; name Board SubOUs instead.
 - Doc comments updated on `ou::is_governance_member`, `proposal::EVotingEpochsExceeded` and `tribe_setup::staked_controller_type_inits`. `armature_framework` 693/693.
+
+## 2026-12-08 — tighten composite enable steps and borrow-ID payload validation
+
+- Hardened `composite::add_enable_proposal_type_step` to abort with `EGrantInComposite` when the type being enabled has fixed permission bits or a fixed borrow scope (`ou::framework_permissions` / `ou::framework_borrow_scope`), since `ou::enable_proposal_type` grants those bits regardless of the step's config — previously an empty-config composite could re-enable a disabled SpinOutSubOU or TransferAssets, with SpinOutSubOU coming back without its pinned borrow IDs; such types are now re-enabled only by a standalone EnableProposalType vote.
+- Added `proposal::assert_valid_borrow_ids` and wired it into `update_proposal_config::with_borrow_ids`, so the payload builder now rejects duplicate (`EDuplicateBorrowId`) or oversized (`ETooManyBorrowIds`, >32) borrow-ID lists up front instead of failing in the handler after the vote passed and leaving an unexecutable proposal.
+- Covered both with new tests in `borrow_id_tests.move` and `permissions_tests.move`; all suites green (armature_framework 757/757, armature_proposals 167/167, armature_external_type_tests 18/18, armature_world_bridge 20/20). Docs updated: `internal_workings.md` §9.1a/§9.2, `docs/proposal-types.md`, `specs/03_core_spec.md`, `specs/10_formal_verification.md`, `specs/tests/06_capability_vault.md`.
+
+## 2026-12-05 — pinned SpinOutSubOU tests and borrow-ID limits
+
+- Added tests in `packages/armature_framework/tests/borrow_id_tests.move` for a SpinOutSubOU pinned to one of two `SubOUControl`s: it cannot take the other SubOU's FreezeAdminCap (`pinned_spin_out_cannot_take_another_freeze_cap`) and the SubOU object must match the payload (`spin_out_subou_object_must_match_payload`). The handler checks these exercise, `lifecycle_ops::ESubOUMismatch` (11) and `EFreezeCapMismatch` (12), are not part of the borrow-ID change: they reached `cycle-8` through the SpinOutSubOU binding port in the 2026-12-08 security-review entry. Documented in `docs/proposal-types.md` that borrow IDs gate only borrow/borrow_mut/loan, not VAULT_EXTRACT or `borrow_external_cap`, and in `internal_workings.md` §9.1a and `docs/proposal-types.md` that a constructor override keeps an already-enabled type's borrow IDs and ignores the override's.
+
+## 2026-12-05 — borrow-ID review fixes: grant-free composite steps, ID-set rules, and package-only proposal::Grant
+
+- Stored composite `UpdateProposalConfig` steps without their grant fields (`update_proposal_config::without_grant` in `sources/types/update_proposal_config.move`), so executing a composite step can no longer write back a stale permission/scope/ID value and undo a standalone grant made after the frame was built. Removed the public type-only `proposal::req_may_borrow` (it ignored borrow_ids); `req_may_borrow_id` is now the only check and `assert_may_borrow` delegates to it — removing a public fn requires a fresh cycle-8 publish.
+- Borrow IDs are now a set: `with_borrow_ids` rejects duplicates (`EDuplicateBorrowId`, 32) and more than `MAX_BORROW_IDS = 32` (`ETooManyBorrowIds`, 31), and change detection compares via the new `proposal::same_borrow_ids` so reordering borrow IDs is no longer a change (`ou::assert_may_change_permissions` and the composite step check). Added the package-only `proposal::Grant` (permissions, borrow_scope, borrow_ids) via `ProposalConfig::grant()`/`no_grant()`, replacing three positional args on `execute`, `execute_eligible`, `privileged_execute` and `new_ticket_composite` so callers read the type config once.
+- Tests (`tests/borrow_id_tests.move`, `tests/proposal_tests.move`, `tests/staked_voting_tests.move`, `tests/version_stamp_tests.move`): every mint path (shared vote, staked, external cap, composite step) checks request borrow_ids, composite pin race, ID-set rules, `SpinOutSubOU` pinned to one of two `SubOUControls` spins out its own and aborts `EBorrowIdDenied` on the other, and constructor override pins `SpinOutSubOU`. `armature_framework` 699/699.
+
+## 2026-12-05 — add per-capability borrow IDs alongside type-based borrow scope
+
+- Added `borrow_ids: vector<ID>` to `ProposalConfig` (empty = no ID restriction; non-empty = the capability's object ID must also be listed) and copied it onto `ExecutionRequest` at mint on every path (`execute`, `execute_eligible`, `execute_single_vote`, `privileged_execute`, `new_ticket_composite`; controller requests carry none and stay privileged). `proposal::assert_may_borrow` now takes `cap_id` and checks scope first (`EBorrowScopeDenied`) then IDs (new `EBorrowIdDenied`, code 30); `capability_vault` borrow/loan entry points pass the cap ID, and IDs can only ever narrow, never widen, the type-based scope.
+- Any ID change — including narrowing or clearing — is treated as a grant under `ou::assert_may_change_permissions` (counts as VAULT_BORROW; meta-types or privileged only, refused by composite typed steps via `EGrantInComposite`). `UpdateProposalConfig` gains an optional trailing `borrow_ids` field applied in `admin_ops`, and `apply_type_overrides` preserves IDs; framework types' fixed scope is unchanged but their IDs may now be set.
+- Shipped with the cycle-8 fresh publish; the TS SDK/indexer must parse the trailing field. Added `borrow_id_tests` (15 tests) plus 2 composite tests in `permissions_tests`, updated 16 existing test calls for the new parameter, and allowlisted the new accessors in `check_request_gates.py`. Docs updated in `internal_workings.md` §9.1a and `docs/proposal-types.md`.
 
 ## 2026-12-05 — add public org constructors and staked top-OU governance setup
 

@@ -125,7 +125,8 @@ public fun execute_update_proposal_config(
             .destroy_with_default(existing.composable_allowed()))
         .with_permissions(payload.permissions().destroy_with_default(existing.permissions()))
         .with_borrow_scope(payload.borrow_scope().destroy_with_default(existing.borrow_scope()))
-        .with_early_pass(payload.early_pass().destroy_with_default(existing.early_pass()));
+        .with_early_pass(payload.early_pass().destroy_with_default(existing.early_pass()))
+        .with_borrow_ids(payload.borrow_ids().destroy_with_default(existing.borrow_ids()));
 
     assert_config_composability(&new_config);
 

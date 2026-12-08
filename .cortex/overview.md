@@ -56,6 +56,10 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 
 `armature_proposals::tribe_setup` provides `create_org` / `create_org_configured` and `staked_controller_type_inits` (10% turnout, 50% for unpause and cap moves, 80% approval, 1-day delay) for staked top OUs; tribe variants wrap them.
 
+## Borrow scoping
+
+Borrow permissions combine a type-based scope with an optional per-capability ID restriction. `ProposalConfig.borrow_ids` (empty = no ID restriction; non-empty = the capability's object ID must also be listed) is copied onto `ExecutionRequest` at mint on every execution path; controller requests carry none and stay privileged. `proposal::assert_may_borrow` checks scope first (`EBorrowScopeDenied`) then IDs (`EBorrowIdDenied`, code 30); IDs can only narrow, never widen, the type-based scope. Any ID change — including narrowing or clearing — is a grant under the VAULT_BORROW permission rules (meta-types or privileged only; composite typed steps refuse it via `EGrantInComposite`). `UpdateProposalConfig` accepts an optional trailing `borrow_ids` field, applied in `admin_ops` and preserved by `apply_type_overrides`.
+
 ## Recent Changes
 
 - **2026-12-05 — staked governance**: new immutable `armature_staking` package and `armature::staked_voting`; `GovernanceConfig` and the proposal snapshot become enums; `SetStakedParams`; staked floors. Fresh framework publish required. See `changelog.md` and `docs/staked-governance.md`.

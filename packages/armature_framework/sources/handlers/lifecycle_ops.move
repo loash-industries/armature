@@ -179,8 +179,9 @@ public fun execute_spawn_ou(ou: &mut OU, ticket: ExecutionTicket<SpawnOU>, ctx: 
 /// (ESubOUVaultMismatch), the loaned control (`controller::privileged_submit`
 /// checks it is `subou`'s registered control) and the FreezeAdminCap
 /// (EFreezeCapMismatch). The FreezeAdminCap is extracted with VAULT_EXTRACT,
-/// which the borrow scope does not limit, so without that last check a
-/// payload could hand another SubOU's FreezeAdminCap to the one it spins out.
+/// which no borrow scope or borrow IDs limit, so without that last check a
+/// SpinOutSubOU pinned to one SubOUControl could hand another SubOU's
+/// FreezeAdminCap to the one it spins out.
 public fun execute_spin_out_subou(
     vault: &mut CapabilityVault,
     subou_vault: &mut CapabilityVault,

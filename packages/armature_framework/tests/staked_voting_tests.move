@@ -1011,6 +1011,43 @@ fun designated_executor_executes_a_passed_proposal() {
     sc.end();
 }
 
+#[test]
+/// A staked ticket carries its type's borrow IDs (an empty list would mean no
+/// ID restriction, so dropping them here would widen a pinned type).
+fun staked_ticket_carries_borrow_ids() {
+    let ids = vector[object::id_from_address(@0x77)];
+    let (mut sc, ou_id) = setup_full(
+        1,
+        1,
+        1,
+        vector[EXEC],
+        vector[600, 300, 100],
+        cfg(1_000, 5_000, 0, true).with_borrow_ids(ids),
+    );
+    let clock = clock::create_for_testing(sc.ctx());
+    submit(&mut sc, ou_id, @0xD1, &clock);
+    vote(&mut sc, ou_id, @0xD1, true, &clock);
+    sc.next_tx(EXEC);
+    {
+        let prop = sc.take_shared<Proposal<Payload>>();
+        let mut ou = sc.take_shared<OU>();
+        let freeze = sc.take_shared<EmergencyFreeze>();
+        let ticket = staked_voting::ticket_from_vote_by_executor(
+            &mut ou,
+            prop,
+            &freeze,
+            &clock,
+            sc.ctx(),
+        );
+        assert!(ticket.ticket_request(internal::permit<Payload>()).req_borrow_ids() == ids);
+        ticket.discharge(internal::permit<Payload>());
+        ts::return_shared(ou);
+        ts::return_shared(freeze);
+    };
+    clock.destroy_for_testing();
+    sc.end();
+}
+
 #[test, expected_failure(abort_code = proposal::ENotEligible)]
 fun address_not_in_executor_list_cannot_execute() {
     let (mut sc, ou_id) = setup_full(

@@ -1090,13 +1090,16 @@ public fun staked_max_expiry_ms(): u64 { STAKED_MAX_EXPIRY_MS }
 public fun staked_admin_min_execution_delay_ms(): u64 { STAKED_ADMIN_MIN_EXECUTION_DELAY_MS }
 
 /// Abort unless a request of type `P` may change a type's grant from
-/// (`old`, `old_scope`) to (`new`, `new_scope`): its permission bits and its
-/// borrow scope. No change passes. A privileged (controller) request passes.
+/// (`old`, `old_scope`, `old_ids`) to (`new`, `new_scope`, `new_ids`): its
+/// permission bits, its borrow scope and its borrow IDs. No change passes. A
+/// privileged (controller) request passes.
 /// Otherwise `P` must be EnableProposalType, EnableBypassType or
 /// UpdateProposalConfig (EPermissionChangeNotAllowed), and the floor of the
 /// bits being added must not exceed `P`'s own approval floor
 /// (EGrantFloorNotMet): the vote that grants a power is held to at least that
-/// power's floor. A scope change counts as a VAULT_BORROW grant for the floor.
+/// power's floor. A scope or borrow-ID change counts as a VAULT_BORROW grant
+/// for the floor, whether it widens or narrows (clearing the IDs widens).
+/// Borrow IDs compare as a set: reordering them is no change.
 /// All three meta-types sit at the 80% floor today, so this holds by
 /// construction; the check keeps it true if a floor is ever lowered.
 ///
@@ -1106,9 +1109,11 @@ fun assert_may_change_permissions<P>(
     new: u64,
     old_scope: &vector<TypeName>,
     new_scope: &vector<TypeName>,
+    old_ids: &vector<ID>,
+    new_ids: &vector<ID>,
     req: &ExecutionRequest<P>,
 ) {
-    let scope_changed = old_scope != new_scope;
+    let scope_changed = old_scope != new_scope || !proposal::same_borrow_ids(old_ids, new_ids);
     if ((old == new && !scope_changed) || req.req_is_privileged()) return;
     let granter = type_name_of<P>();
     assert!(
@@ -1272,7 +1277,15 @@ public fun enable_proposal_type<NewType, P>(
     let config = with_fixed_permissions(&name, config);
     assert_config_floors(&name, &config, is_staked);
     assert_config_composability(&config);
-    assert_may_change_permissions(0, config.permissions(), &vector[], &config.borrow_scope(), req);
+    assert_may_change_permissions(
+        0,
+        config.permissions(),
+        &vector[],
+        &config.borrow_scope(),
+        &vector[],
+        &config.borrow_ids(),
+        req,
+    );
     let ou_id = self.id();
     add_slot(&mut self.id, ou_id, new_type_init<NewType>(display_key, config));
 }
@@ -1329,6 +1342,8 @@ public fun update_proposal_config<P>(
         new_config.permissions(),
         &old.borrow_scope(),
         &new_config.borrow_scope(),
+        &old.borrow_ids(),
+        &new_config.borrow_ids(),
         req,
     );
     let ou_id = self.id();
@@ -1751,7 +1766,7 @@ fun config_for_type(name: &TypeName): ProposalConfig {
 
 /// Apply `overrides` to an already-seeded registry.
 /// - Type already enabled: replace its ProposalConfig, preserving composable_allowed,
-/// permissions and borrow_scope.
+/// permissions, borrow_scope and borrow_ids.
 /// The override's display key must equal the slot's (EDisplayKeyMismatch otherwise);
 /// default display keys cannot be renamed at construction time.
 /// - Type not yet enabled: add its slot (enables the type at construction time).
@@ -1781,11 +1796,13 @@ fun apply_type_overrides(
             let composable = entry.config.composable_allowed();
             let permissions = entry.config.permissions();
             let borrow_scope = entry.config.borrow_scope();
+            let borrow_ids = entry.config.borrow_ids();
             let config = init
                 .config
                 .with_composable_allowed(composable)
                 .with_permissions(permissions)
-                .with_borrow_scope(borrow_scope);
+                .with_borrow_scope(borrow_scope)
+                .with_borrow_ids(borrow_ids);
             assert_config_floors(&init.type_name, &config, is_staked);
             assert_config_composability(&config);
             entry.config = config;
