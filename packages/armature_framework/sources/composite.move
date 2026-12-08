@@ -544,13 +544,16 @@ public fun step_types(frame: &CompositeFrame): vector<TypeName> {
 /// Compute the effective ProposalConfig for a composite as the component-wise
 /// max of the "Composite" base config and each step type's config, including
 /// expiry_ms, so no step gets a shorter voting period than it would alone.
-/// propose_threshold stays the base config's. Early pass is on only if the
+/// propose_threshold is maxed too: on a staked OU it is a token amount that
+/// gates proposing and executing, so wrapping a step in a composite must not
+/// lower it. Early pass is on only if the
 /// base config and every step allow it.
 fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalConfig {
     let base = ou.type_config<CompositePayload>();
 
     let mut quorum = base.quorum();
     let mut approval_threshold = base.approval_threshold();
+    let mut propose_threshold = base.propose_threshold();
     let mut expiry_ms = base.expiry_ms();
     let mut execution_delay_ms = base.execution_delay_ms();
     let mut cooldown_ms = base.cooldown_ms();
@@ -566,6 +569,9 @@ fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalCo
         if (step_config.execution_delay_ms() > execution_delay_ms) {
             execution_delay_ms = step_config.execution_delay_ms()
         };
+        if (step_config.propose_threshold() > propose_threshold) {
+            propose_threshold = step_config.propose_threshold()
+        };
         if (step_config.expiry_ms() > expiry_ms) { expiry_ms = step_config.expiry_ms() };
         if (step_config.cooldown_ms() > cooldown_ms) { cooldown_ms = step_config.cooldown_ms() };
         early_pass = early_pass && step_config.early_pass();
@@ -575,7 +581,7 @@ fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalCo
     proposal::new_config(
         quorum,
         approval_threshold,
-        base.propose_threshold(),
+        propose_threshold,
         expiry_ms,
         execution_delay_ms,
         cooldown_ms,
@@ -664,11 +670,14 @@ public fun min_version(self: &CompositeFrame): u64 { self.min_version }
 
 /// Raise this CompositeFrame's floor to the running release's `MIN_SUPPORTED`. Anyone
 /// may call it on a shared (sealed) frame; it never lowers the floor. Run by
-/// the sweep after a security upgrade. An unsealed frame is owned and is never
-/// raised: this only checks it (see `check_frame_build_version`), so its owner
-/// can't launder a frame built by a retired release.
+/// the sweep after a security upgrade. An unsealed frame is never raised, so
+/// nobody can launder a frame built by a retired release: `add_step*` and
+/// `submit_composite` refuse it (see `check_frame_build_version`). Here it gets
+/// only the upper-bound check and is otherwise left alone. It must not abort
+/// on a stale stamp: an unsealed frame can be shared (the struct has `store`),
+/// and an abort here would revert every sweep batch that includes it.
 public fun enforce_version(self: &mut CompositeFrame) {
-    if (self.sealed) self.check_version_mut() else self.check_frame_build_version()
+    if (self.sealed) self.check_version_mut() else self.check_version()
 }
 
 /// Abort unless this release may build on or submit the unsealed frame `self`:

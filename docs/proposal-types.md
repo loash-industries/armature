@@ -145,10 +145,14 @@ Create a successor OU and transition this OU to `Migrating` status. Used for pro
 
 **Bits:** `MIGRATE` (fixed). **Floor:** 80%.
 
+The OU must be Active (`ou::EOUNotActive`, 33) and have `TransferAssets` enabled (`ou::EMigrationNeedsTransferAssets`, 34) when the handler runs. `TransferAssets` is the only type a Migrating OU accepts, and Migrating is irreversible, so without it the OU's assets could never leave. Enable `TransferAssets` before SpawnOU executes. Neither Board nor staked OUs enable it by default.
+
 ### `SpinOutSubOU`
 Destroy the `SubOUControl` relationship and grant a SubOU full independence. Irreversible — the controller OU loses all privileged access to the spun-out OU.
 
 **Bits:** `VAULT_BORROW` + `VAULT_EXTRACT` (fixed), scoped to `SubOUControl` (fixed). **Floor:** 80%.
+
+The handler ties everything to the payload's `subou_id`: the SubOU object (`lifecycle_ops::ESubOUMismatch`, 11), its vault (`ESubOUVaultMismatch`, 1), the loaned `SubOUControl` (must be that SubOU's registered control) and the extracted `FreezeAdminCap` (`EFreezeCapMismatch`, 12). The cap is extracted with `VAULT_EXTRACT`, which the borrow scope does not limit, so the handler checks whose cap it is.
 
 ### `TransferCapToSubOU`
 Transfer a capability from this OU's `CapabilityVault` to a SubOU's vault. Used to delegate specific authorities (e.g. a `TreasuryCap`) to a subordinate OU. The target must be a SubOU whose registered `SubOUControl` sits in this OU's vault (`controller::receive_cap_from_controller`).

@@ -100,6 +100,16 @@ const EStakedSubOU: u64 = 30;
 const EStakedAdminFloor: u64 = 31;
 /// A config on a staked OU whose expiry_ms exceeds (MAX_VOTING_EPOCHS - 1) days.
 const EStakedExpiryTooLong: u64 = 32;
+/// set_migrating on an OU that is not Active (it is already Migrating).
+const EOUNotActive: u64 = 33;
+/// set_migrating on an OU with no TransferAssets slot. Migrating is
+/// irreversible and TransferAssets is the only type a Migrating OU accepts,
+/// so without it the OU's assets could never be moved out.
+const EMigrationNeedsTransferAssets: u64 = 34;
+/// A construction-time override that leaves a type both composable and with a
+/// cooldown. The vote paths refuse the same config
+/// (`admin_ops::EComposableCooldownConflict`).
+const EComposableCooldownConflict: u64 = 35;
 
 // === Constants ===
 
@@ -1353,11 +1363,16 @@ public fun clear_controller<P>(self: &mut OU, req: &ExecutionRequest<P>) {
 }
 
 /// Transition the OU to Migrating status (irreversible).
-/// Requires MIGRATE (`assert_permitted`).
+/// Requires MIGRATE (`assert_permitted`), an Active OU (EOUNotActive: a ticket
+/// minted while Active must not migrate it a second time), and a TransferAssets
+/// slot (EMigrationNeedsTransferAssets): it is the only type a Migrating OU
+/// accepts, so without it the OU's assets would be stuck for good.
 public fun set_migrating<P>(self: &mut OU, successor_ou_id: ID, req: &ExecutionRequest<P>) {
     self.check_version_mut();
     req.check_request_version();
     self.assert_permitted(permissions::migrate(), req);
+    assert!(self.status.is_active(), EOUNotActive);
+    assert!(self.is_type_enabled<TransferAssets>(), EMigrationNeedsTransferAssets);
     self.status = OUStatus::Migrating { successor_ou_id };
 }
 
@@ -1711,6 +1726,13 @@ fun config_for_type(name: &TypeName): ProposalConfig {
 /// EBlockedProposalType. Pass false for parent OUs, which legitimately have these
 /// types (e.g. CreateSubOU).
 /// - The resulting config misses a floor (`assert_config_floors`): abort.
+/// A type with a cooldown may not be composable: a composite would run it
+/// once per step with no cooldown check. Same rule as the vote paths
+/// (`admin_ops::assert_config_composability`).
+fun assert_config_composability(config: &ProposalConfig) {
+    assert!(config.cooldown_ms() == 0 || !config.composable_allowed(), EComposableCooldownConflict);
+}
+
 fun apply_type_overrides(
     id: &mut UID,
     ou_id: ID,
@@ -1738,6 +1760,7 @@ fun apply_type_overrides(
                 .with_permissions(permissions)
                 .with_borrow_scope(borrow_scope);
             assert_config_floors(&init.type_name, &config, is_staked);
+            assert_config_composability(&config);
             entry.config = config;
             event::emit(TypeSlotConfigUpdated {
                 ou_id,
@@ -1752,6 +1775,7 @@ fun apply_type_overrides(
                 config: with_fixed_permissions(&init.type_name, init.config),
             };
             assert_config_floors(&init.type_name, &init.config, is_staked);
+            assert_config_composability(&init.config);
             add_slot(id, ou_id, init);
         };
         i = i + 1;
@@ -1812,6 +1836,15 @@ public fun test_enable_type<T>(
     let ou_id = self.id();
     let config = with_fixed_permissions(&type_name_of<T>(), config);
     add_slot(&mut self.id, ou_id, new_type_init<T>(display_key, config));
+}
+
+#[test_only]
+/// Give the OU a TransferAssets slot, which `set_migrating` requires.
+public fun enable_transfer_assets_for_testing(self: &mut OU) {
+    let name = type_name_of<TransferAssets>();
+    let config = proposal::new_config(5_000, 8_000, 0, DEFAULT_EXPIRY_MS, 0, 0);
+    self.test_enable_type<TransferAssets>(b"TransferAssets".to_ascii_string(), config);
+    assert!(self.is_type_name_enabled(&name));
 }
 
 #[test_only]

@@ -289,6 +289,7 @@ fun submit_on_a_migrating_ou_refuses_other_types() {
     let clock = clock::create_for_testing(sc.ctx());
     {
         let mut ou = sc.take_shared_by_id<OU>(ou_id);
+        ou.enable_transfer_assets_for_testing();
         let ticket = proposal::new_standalone_ticket_for_testing(
             ou_id,
             object::id_from_address(@0x1),

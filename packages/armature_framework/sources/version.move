@@ -28,9 +28,10 @@
 ///   never raised. Voting, finalizing and executing check it both ways like a
 ///   stamp, so a proposal a retired release created (and counted votes on)
 ///   can't be executed by current code after its `min_version` is raised.
-/// - An unsealed `CompositeFrame` is owned, so a sweep can't reach it. Its floor
-///   is never raised; using it requires floor >= `MIN_SUPPORTED`, so frames
-///   built by a retired release are refused rather than laundered.
+/// - An unsealed `CompositeFrame` is usually owned, so a sweep can't reach it.
+///   Its floor is never raised; using it requires floor >= `MIN_SUPPORTED`, so
+///   frames built by a retired release are refused rather than laundered. Its
+///   `enforce_version` doesn't abort on a stale one, since one can be shared.
 /// - Each object module has a permissionless `enforce_version`, which only
 /// raises the floor to `MIN_SUPPORTED`. A security upgrade is followed by a
 /// sweep that calls it on every live object. There is no admin key and no

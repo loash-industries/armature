@@ -34,6 +34,11 @@ const ESourceMismatch: u64 = 8;
 const EAssetNotListed: u64 = 9;
 /// finish_transfer_assets called before every listed asset was moved.
 const EAssetsRemaining: u64 = 10;
+/// SpinOutSubOU: the SubOU passed is not the payload's `subou_id`.
+const ESubOUMismatch: u64 = 11;
+/// SpinOutSubOU: the payload's `freeze_admin_cap_id` is not the spun-out
+/// SubOU's FreezeAdminCap.
+const EFreezeCapMismatch: u64 = 12;
 
 // === Constants ===
 
@@ -168,6 +173,14 @@ public fun execute_spawn_ou(ou: &mut OU, ticket: ExecutionTicket<SpawnOU>, ctx: 
 }
 
 /// Execute a SpinOutSubOU proposal.
+///
+/// Everything the handler touches belongs to one SubOU, the payload's
+/// `subou_id`: the `subou` object (ESubOUMismatch), its vault
+/// (ESubOUVaultMismatch), the loaned control (`controller::privileged_submit`
+/// checks it is `subou`'s registered control) and the FreezeAdminCap
+/// (EFreezeCapMismatch). The FreezeAdminCap is extracted with VAULT_EXTRACT,
+/// which the borrow scope does not limit, so without that last check a
+/// payload could hand another SubOU's FreezeAdminCap to the one it spins out.
 public fun execute_spin_out_subou(
     vault: &mut CapabilityVault,
     subou_vault: &mut CapabilityVault,
@@ -182,6 +195,7 @@ public fun execute_spin_out_subou(
     assert!(vault.ou_id() == ticket.ticket_ou_id(), EVaultOUMismatch);
 
     let payload = ticket.ticket_payload();
+    assert!(subou.id() == payload.subou_id(), ESubOUMismatch);
     assert!(subou_vault.ou_id() == payload.subou_id(), ESubOUVaultMismatch);
 
     let req = ticket.ticket_request(spin_out_subou::permit());
@@ -231,6 +245,7 @@ public fun execute_spin_out_subou(
         payload.freeze_admin_cap_id(),
         req,
     );
+    assert!(freeze_cap.admin_cap_ou_id() == payload.subou_id(), EFreezeCapMismatch);
     subou_vault.receive_cap(freeze_cap, req);
 
     vault.destroy_subou_control(payload.control_cap_id(), req);

@@ -239,10 +239,35 @@ fun set_execution_paused_with_pause() {
 #[test]
 fun set_migrating_with_migrate() {
     run!(|ou, _, _, _, _, _| {
+        ou.enable_transfer_assets_for_testing();
         let r = only(ou, permissions::migrate());
         ou.set_migrating(object::id_from_address(@0x2), &r);
         done(r);
         assert!(ou.status().is_migrating());
+    });
+}
+
+#[test, expected_failure(abort_code = armature::ou::EMigrationNeedsTransferAssets)]
+/// Migrating is irreversible and only TransferAssets runs on a Migrating OU,
+/// so an OU without a TransferAssets slot may not start migrating.
+fun set_migrating_without_transfer_assets_aborts() {
+    run!(|ou, _, _, _, _, _| {
+        let r = only(ou, permissions::migrate());
+        ou.set_migrating(object::id_from_address(@0x2), &r);
+        done(r);
+    });
+}
+
+#[test, expected_failure(abort_code = armature::ou::EOUNotActive)]
+/// A second migration (two SpawnOU tickets minted while the OU was Active)
+/// may not overwrite the first successor.
+fun set_migrating_twice_aborts() {
+    run!(|ou, _, _, _, _, _| {
+        ou.enable_transfer_assets_for_testing();
+        let r = only(ou, permissions::migrate());
+        ou.set_migrating(object::id_from_address(@0x2), &r);
+        ou.set_migrating(object::id_from_address(@0x3), &r);
+        done(r);
     });
 }
 

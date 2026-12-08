@@ -264,12 +264,28 @@ fun submit_composite_rejects_frame_built_by_retired_release() {
     abort
 }
 
-/// The owner can't launder a stale unsealed frame through `enforce_version`.
-#[test, expected_failure(abort_code = version::EMintedByRetiredVersion)]
-fun enforce_version_refuses_stale_unsealed_frame() {
+/// A stale unsealed frame can be shared (`CompositeFrame` has `store`), so
+/// the sweep may reach one. `enforce_version` must not abort on it, or it
+/// reverts the whole sweep batch, and must not raise it either.
+#[test]
+fun enforce_version_skips_stale_unsealed_frame() {
     let (mut sc, ou_id) = begin();
     let mut frame = stale_frame(&mut sc, ou_id);
     frame.enforce_version();
+    assert!(frame.min_version() == stale());
+    transfer::public_share_object(frame);
+    sc.end();
+}
+
+/// `enforce_version` does not launder a stale unsealed frame: building on it
+/// is still refused afterwards.
+#[test, expected_failure(abort_code = version::EMintedByRetiredVersion)]
+fun stale_unsealed_frame_still_refused_after_enforce_version() {
+    let (mut sc, ou_id) = begin();
+    let mut frame = stale_frame(&mut sc, ou_id);
+    frame.enforce_version();
+    let ou = sc.take_shared<OU>();
+    composite::add_step(&mut frame, &ou, Payload {});
     abort
 }
 
