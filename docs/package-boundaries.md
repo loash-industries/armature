@@ -89,7 +89,7 @@ Two standing constraints sit on top of the rule:
 |---|---|---|---|
 | EnableProposalType, DisableProposalType, UpdateProposalConfig, EnableBypassType, DisableBypassType, SetStakedParams | TYPE_ADMIN (+ vault) | framework | 1, 2 |
 | AddMember, RemoveMember, BatchAddMembers, BatchRemoveMembers, SetBoard, UpdateMetadata | BOARD_*, METADATA | framework | 1 |
-| SpawnOU, CreateSubOU, SpinOutSubOU, TransferAssets | MIGRATE, VAULT_*, TREASURY_WITHDRAW; SpinOutSubOU scoped to `SubOUControl` | framework | 1 |
+| SpawnOU, CreateSubOU, CreateConfiguredSubOU, SpinOutSubOU, TransferAssets | MIGRATE, VAULT_*, TREASURY_WITHDRAW; SpinOutSubOU scoped to `SubOUControl` | framework | 1 |
 | TransferFreezeAdmin, UnfreezeProposalType, UpdateFreezeConfig, UpdateFreezeExemptTypes | FREEZE | framework | 1, 3 |
 | AdoptCurrency, MintCoin, MintAllowance, BurnCoin, ReturnCurrencyCap | vault bits, TREASURY_WITHDRAW; borrowers scoped to `TreasuryCap<T>` | proposals | 4, 5 |
 | SendCoin, SendCoinToOU, SendSmallPayment | TREASURY_WITHDRAW | proposals | 4, 5 |

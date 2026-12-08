@@ -140,6 +140,13 @@ Create a new board-governance SubOU controlled by this OU. The new OU is born wi
 
 **Bits:** `VAULT_STORE` + `VAULT_EXTRACT` (fixed). **Floor:** 80%.
 
+### `CreateConfiguredSubOU`
+`CreateSubOU` with `overrides: vector<ProposalTypeInit>` applied over the new SubOU's default slots, so a parent can vote a SubOU into existence with its proposal types already enabled and configured (for example a "package upgrade approvers" SubOU with `ProposeUpgrade`). Built with `ou::new_create_configured_subou(name, initial_board, metadata_uri, overrides)` and executed by `lifecycle_ops::execute_create_configured_subou`. Same checks, version floors and custody as `CreateSubOU`: the `SubOUControl` and the SubOU's `FreezeAdminCap` go into this OU's vault. The overrides pass the SubOU construction checks: a SubOU-blocked type aborts (`ou::EBlockedProposalType`) and a config under its floor aborts (`ou::EThresholdBelowMinimum`). Emits `SubOUCreated` and `SubOUConfigured` (the overridden type names). The payload lives in `ou`, not `sources/types/`, because it holds `ProposalTypeInit` and `ou` must name it (a separate module would be a dependency cycle).
+
+Refused as a composite step (`composite::EGrantInComposite`): its overrides grant permission bits, and grants are standalone-only. Not default-enabled, SubOU-blocked, and not re-enabled by `SpinOutSubOU` (a spun-out OU enables it by vote).
+
+**Bits:** `VAULT_STORE` + `VAULT_EXTRACT` (fixed). **Floor:** 80%.
+
 ### `SpawnOU`
 Create a successor OU and transition this OU to `Migrating` status. Used for protocol migrations where continuity of identity matters.
 

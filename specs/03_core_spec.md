@@ -93,7 +93,7 @@ Every request-taking function asserts the vault belongs to the request's OU, the
 - `borrow_cap_mut<C, P>(vault, cap_id, &ExecutionRequest<P>) → &mut C` — mutable borrow; same checks.
 - `loan_cap<C, P>(vault, cap_id, &ExecutionRequest<P>) → (C, CapLoan)` — temporary extraction with guaranteed return; same checks.
 - `return_cap<C>(vault, cap, loan)` — consumes `CapLoan`, checks the cap ID and vault ID, re-stores the capability.
-- `extract_cap<C, P>(vault, cap_id, &ExecutionRequest<P>) → C` — permanent removal, requires `VAULT_EXTRACT`. `create_subou_control` / `destroy_subou_control` also require `VAULT_EXTRACT`; `create_subou_control` is `public(package)` (it does not check `subou_id`, so its only caller is `CreateSubOU`, with the SubOU it just created).
+- `extract_cap<C, P>(vault, cap_id, &ExecutionRequest<P>) → C` — permanent removal, requires `VAULT_EXTRACT`. `create_subou_control` / `destroy_subou_control` also require `VAULT_EXTRACT`; `create_subou_control` is `public(package)` (it does not check `subou_id`, so its only callers are the `CreateSubOU` and `CreateConfiguredSubOU` handlers, with the SubOU just created).
 - `receive_cap<C, P>(vault, cap, &ExecutionRequest<P>)` — `public(package)` cross-OU receive; requires `VAULT_EXTRACT` on the **sending** OU's request and does not check the receiving OU, so each caller ties the two (SpinOutSubOU: its own SubOU; TransferAssets: the voted target). Outside the framework, `controller::receive_cap_from_controller<C, P>(subou_vault, cap, subou, controller_vault, &req)` moves a cap from a controller to its SubOU: `subou_vault` must be the SubOU's and `controller_vault` `req`'s OU's (`controller::EControlMismatch`), and `controller_vault` must hold the SubOU's registered control (`controller::ENotController`). `receive_cap_authorized<C, Send, Recv>` serves other cross-OU moves and also requires `VAULT_STORE` on a request from the receiving OU.
 - `borrow_external_cap<P>(vault, ou_id, cap_id) → &ExternalExecutionCap<P>` — ungated read. The cap is the OU's opt-in to bypass execution, not a bearer credential: only `P`'s own module can mint a bypass ticket with it (§4.7).
 - `privileged_extract<C>(vault, cap_id, &SubOUControl) → C` — `public(package)`; checks `control.subou_id == vault.ou_id`. The public entry is `controller::privileged_extract<C>(subou_vault, cap_id, subou, &control)`, which also checks that `subou_vault` is `subou`'s (`EControlMismatch`) and that `control` is its registered controller (`controller::assert_registered_control`).
@@ -151,7 +151,7 @@ struct SubOUControl has key, store {
 }
 ```
 
-Stored in the controller's `CapabilityVault`. The framework's creation paths (`CreateSubOU`, `tribe::create_tribe(_configured)`, `tribe::create_wired_subou`) mint one per SubOU and record its ID in the SubOU's `controller_cap_id`. Holding it enables `controller::privileged_submit` and `controller::privileged_extract`. Both call `controller::assert_registered_control`: `control.subou_id` must name the target OU (`EControlMismatch`) and the target's `controller_cap_id` must be `some(object::id(control))` (`ENotController`). A control minted elsewhere, or one whose SubOU has been spun out (`clear_controller`), is refused. See [04 SubOU Hierarchy](04_subou_hierarchy.md).
+Stored in the controller's `CapabilityVault`. The framework's creation paths (`CreateSubOU`, `CreateConfiguredSubOU`, `tribe::create_tribe(_configured)`, `tribe::create_wired_subou`) mint one per SubOU and record its ID in the SubOU's `controller_cap_id`. Holding it enables `controller::privileged_submit` and `controller::privileged_extract`. Both call `controller::assert_registered_control`: `control.subou_id` must name the target OU (`EControlMismatch`) and the target's `controller_cap_id` must be `some(object::id(control))` (`ENotController`). A control minted elsewhere, or one whose SubOU has been spun out (`clear_controller`), is refused. See [04 SubOU Hierarchy](04_subou_hierarchy.md).
 
 ### 1.7 Hot Potatoes
 
@@ -219,7 +219,7 @@ armature_external_type_tests/                -- test-only fixture, never publish
 
 **Why this split?**
 
-- **`armature_framework`** holds the objects, the execution engine, the permission model, and every payload type that changes who may do what: the type registry (Enable/Disable/UpdateProposalConfig, bypass meta-types), board membership, OU lifecycle and cap custody (SpawnOU, CreateSubOU, SpinOutSubOU, TransferAssets), charter metadata, freeze governance, and composites. The framework names these types (fixed bits, undisableable and SubOU-blocked sets, default slots), so they cannot live anywhere else.
+- **`armature_framework`** holds the objects, the execution engine, the permission model, and every payload type that changes who may do what: the type registry (Enable/Disable/UpdateProposalConfig, bypass meta-types), board membership, OU lifecycle and cap custody (SpawnOU, CreateSubOU, CreateConfiguredSubOU, SpinOutSubOU, TransferAssets), charter metadata, freeze governance, and composites. The framework names these types (fixed bits, undisableable and SubOU-blocked sets, default slots), so they cannot live anywhere else.
 - **`armature_proposals`** holds asset operations inside an authority graph already set: treasury spends, currency custody and minting, SubOU control, upgrades. It is mechanically a third-party package. The framework gives it no `public(package)` access and no special treatment, and an OU grants its types bits by vote like any other.
 - **`armature_world_bridge`** holds EVE Frontier integration. `AutojoinOU` is a bypass type whose mint entry authenticates the joiner by character ownership and a tribe allowlist.
 - **`armature_external_type_tests`** shows that any package can define proposal types: `Rebalance<T>` is enabled by vote through the production handlers and executed on every path.
@@ -457,6 +457,7 @@ About 40 types across three packages. Bits and floors per type: [`docs/proposal-
 | Type | Default | Safety rail |
 |---|---|---|
 | `CreateSubOU` | ⬜ | 80%; SubOU-blocked |
+| `CreateConfiguredSubOU` (payload in `ou`) | ⬜ | 80%; SubOU-blocked; refused in composites |
 | `SpinOutSubOU` | ⬜ | 80%; SubOU-blocked; borrow scope fixed to `SubOUControl` |
 | `SpawnOU` | ⬜ | 80%; SubOU-blocked; moves the OU to `Migrating` |
 | `TransferAssets` | ⬜ | 80%; the only type allowed while `Migrating`; ≤ 50 assets |
@@ -573,7 +574,7 @@ Proposed on the controller OU; the SubOU-side effect runs on a privileged reques
 
 | Invariant |
 |---|
-| An OU with a controller cannot enable `SpawnOU`, `SpinOutSubOU`, `CreateSubOU`, `EnableBypassType` or `DisableBypassType` at creation (`ou::EBlockedProposalType`) or through the `EnableProposalType` / `EnableBypassType` handlers (`ESubOUBlockedType`). `ou::enable_proposal_type` itself checks only `TYPE_ADMIN`, so a privileged request, or a type the SubOU has granted `TYPE_ADMIN`, is not bound by the list. |
+| An OU with a controller cannot enable `SpawnOU`, `SpinOutSubOU`, `CreateSubOU`, `CreateConfiguredSubOU`, `EnableBypassType` or `DisableBypassType` at creation (`ou::EBlockedProposalType`) or through the `EnableProposalType` / `EnableBypassType` handlers (`ESubOUBlockedType`). `ou::enable_proposal_type` itself checks only `TYPE_ADMIN`, so a privileged request, or a type the SubOU has granted `TYPE_ADMIN`, is not bound by the list. |
 | `controller_cap_id` is set when the SubOU is shared and cleared at spin-out. |
 | `privileged_submit` requires a `&SubOUControl` whose `subou_id` is the target OU (`EControlMismatch`) and whose ID is the target's `controller_cap_id` (`ENotController`), and an `Active` target. |
 | `controller_paused` is set or cleared only by a privileged request (`ou::assert_controller`). |
@@ -626,7 +627,8 @@ All state-changing operations emit events for indexer consumption. Proposals exe
 | `CompositeSubmitted` | `composite::submit_composite` | `frame_id`, `ou_id`, `step_count`, `proposer` |
 | `BoardUpdated` | `board_ops` (SetBoard) | `ou_id`, `added`, `removed` |
 | `MemberAdded` / `MemberRemoved` / `MembersBatchAdded` / `MembersBatchRemoved` | `member_ops` | `ou_id`, member(s); batch add reports `added` and `skipped` |
-| `SubOUCreated` | `lifecycle_ops` (CreateSubOU) | `controller_ou_id`, `subou_id`, `control_cap_id` |
+| `SubOUCreated` | `lifecycle_ops` (CreateSubOU, CreateConfiguredSubOU) | `controller_ou_id`, `subou_id`, `control_cap_id` |
+| `SubOUConfigured` | `lifecycle_ops` (CreateConfiguredSubOU) | `controller_ou_id`, `subou_id`, `type_names` |
 | `SubOUSpunOut` | `lifecycle_ops` (SpinOutSubOU) | `controller_ou_id`, `subou_id` |
 | `SuccessorOUSpawned` | `lifecycle_ops` (SpawnOU) | `origin_ou_id`, `successor_ou_id` |
 | `AssetsTransferInitiated` | `lifecycle_ops` (TransferAssets) | `ou_id`, `target_ou_id`, `coin_count`, `cap_count` |

@@ -287,8 +287,9 @@ public(package) fun privileged_extract<T: key + store>(
 /// Create a SubOUControl for `subou_id` and store it in this vault.
 /// Returns the ID of the newly created control token.
 /// Authorized by ExecutionRequest — only callable within a governance-approved PTB.
-/// Package-only: `subou_id` is not checked, so the only caller is CreateSubOU,
-/// which passes the SubOU it has just created.
+/// Package-only: `subou_id` is not checked, so the only callers are the
+/// CreateSubOU and CreateConfiguredSubOU handlers, which pass the SubOU they
+/// have just created.
 /// Requires VAULT_EXTRACT (`proposal::assert_permitted`).
 public(package) fun create_subou_control<P>(
     self: &mut CapabilityVault,

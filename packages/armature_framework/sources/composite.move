@@ -17,7 +17,7 @@ module armature::composite;
 use armature::composite_payload::{Self, CompositePayload};
 use armature::emergency::EmergencyFreeze;
 use armature::enable_proposal_type::EnableProposalType;
-use armature::ou::{Self, OU};
+use armature::ou::{Self, CreateConfiguredSubOU, OU};
 use armature::proposal::{Self, ExecutionTicket, ProposalConfig};
 use armature::update_proposal_config::UpdateProposalConfig;
 use armature::version;
@@ -168,6 +168,8 @@ public fun new_frame(ou_id: ID, ctx: &mut TxContext): CompositeFrame {
 /// - P is CompositePayload (self-nesting is unconditionally blocked)
 /// - P is EnableProposalType or UpdateProposalConfig (EUseTypedStep): use
 /// add_enable_proposal_type_step / add_update_proposal_config_step
+/// - P is CreateConfiguredSubOU (EGrantInComposite): its overrides grant
+/// permission bits to the new SubOU, and grants are standalone-only
 /// - The type is not enabled in the OU
 /// - The type's ProposalConfig has composable_allowed = false
 public fun add_step<P: store>(frame: &mut CompositeFrame, ou: &OU, payload: P) {
@@ -179,6 +181,7 @@ public fun add_step<P: store>(frame: &mut CompositeFrame, ou: &OU, payload: P) {
             && step_type != type_name::with_defining_ids<UpdateProposalConfig>(),
         EUseTypedStep,
     );
+    assert!(step_type != type_name::with_defining_ids<CreateConfiguredSubOU>(), EGrantInComposite);
     add_step_unchecked(frame, ou, payload);
 }
 

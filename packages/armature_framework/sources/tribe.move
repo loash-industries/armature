@@ -20,8 +20,8 @@ use std::string::String;
 /// Passing an empty vector produces the standard SubOU defaults.
 ///
 /// Requires an `ExecutionRequest` from the parent OU's governance carrying
-/// VAULT_STORE and VAULT_EXTRACT, the bits CreateSubOU holds: it mints a
-/// SubOUControl into `parent_vault`. Use `proposal::ticket_request` to obtain
+/// VAULT_STORE and VAULT_EXTRACT, the bits CreateSubOU and CreateConfiguredSubOU
+/// hold: it mints a SubOUControl into `parent_vault`. Use `proposal::ticket_request` to obtain
 /// the request from a `board_voting::submit_vote_execute` or standard two-PTB
 /// execution ticket.
 ///

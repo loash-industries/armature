@@ -18,7 +18,7 @@ use armature::freeze_ops;
 use armature::governance;
 use armature::lifecycle_ops::{Self, AssetTransfer};
 use armature::member_ops;
-use armature::ou::OU;
+use armature::ou::{Self, OU};
 use armature::remove_member;
 use armature::set_board;
 use armature::spawn_ou;
@@ -203,6 +203,15 @@ fun execute_create_subou_retired() {
     let mut vault = retired_vault(&sc);
     let payload = create_subou::new(s(b"Sub"), vector[creator()], s(b"u"));
     lifecycle_ops::execute_create_subou(&mut vault, ticket(ou_id, payload), sc.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = version::EVersionRetired)]
+fun execute_create_configured_subou_retired() {
+    let (mut sc, ou_id) = begin();
+    let mut vault = retired_vault(&sc);
+    let payload = ou::new_create_configured_subou(s(b"Sub"), vector[creator()], s(b"u"), vector[]);
+    lifecycle_ops::execute_create_configured_subou(&mut vault, ticket(ou_id, payload), sc.ctx());
     abort
 }
 
