@@ -24,6 +24,10 @@
 /// `MIN_SUPPORTED`, which only retired code can mint. Without the second half,
 /// a retired release could mint authority from an OU nobody has swept yet and
 /// current code would spend it against vaults that were already raised.
+/// - A `Proposal` also keeps `minted_floor`, its floor at creation, which is
+///   never raised. Voting, finalizing and executing check it both ways like a
+///   stamp, so a proposal a retired release created (and counted votes on)
+///   can't be executed by current code after its `min_version` is raised.
 /// - An unsealed `CompositeFrame` is owned, so a sweep can't reach it. Its floor
 ///   is never raised; using it requires floor >= `MIN_SUPPORTED`, so frames
 ///   built by a retired release are refused rather than laundered.

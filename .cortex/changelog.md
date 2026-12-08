@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-08 — refuse proposals minted by retired framework versions (ARMATURE-45)
+
+- Added a `minted_floor` field to `Proposal`, set at creation and never raised, so `board_voting::vote`, `staked_voting::vote`, `staked_voting::finalize` and every `ticket_from_vote*` path (via `proposal::execute_eligible`) abort with `version::EMintedByRetiredVersion` when a proposal was created below `MIN_SUPPORTED`. Previously the one-way floor check alone let a proposal created and passed by retired code on an unswept OU exit `ticket_from_vote` with a valid current stamp and spend against already-raised vaults, bypassing the two-way stamp guarantee. `enforce_proposal_version`, `reclaim_receipt` and `delete_expired_proposal` remain one-way so sweeps never abort and stale proposals can still expire; operational effect is that after a security upgrade every open proposal must be resubmitted. Added `proposal::proposal_minted_floor` getter, a `set_proposal_minted_floor_for_testing` test helper, and updated `docs/version-gating.md` and the `version.move` header.
+- `armature_framework` 701/701 (8 new).
+
 ## 2026-12-06 — staked governance guard tests (board-parity follow-up)
 
 - Added `packages/armature_framework/tests/staked_guard_tests.move` (24 tests), which runs through `staked_voting` the checks it shares with `board_voting`: migration-only types on a Migrating OU, a type that is not enabled, `propose_threshold` at and one below, the EnableProposalType submission floor, a proposal of another OU on vote and on execute, voting at the deadline and at and past the 14-epoch limit (past it `staking::power_at` aborts `ESnapshotTooOld` before `proposal::EVotingEpochsExceeded` can), a type disabled since the vote, a frozen type, execution pause, controller pause, the execution delay and window, cooldown, and both read-only execute variants. It ends with a staked migration: SpawnOU by vote, TransferAssets on the Migrating OU, and the same-coin successor taking a proposal with no restake.
@@ -42,7 +47,3 @@ New `armature::version` module (`VERSION`, `MIN_SUPPORTED`, `EVersionRetired`, `
 ## 2026-11-21 — `ou::share_subou` is framework-only (ARMATURE-45)
 
 `ou::share_subou` is now `public(package)`. Through Cycle 7 it was `public`, and because Sui lets a transaction take an already-shared object by value as long as it re-shares it, anyone could pass a live OU and overwrite its `controller_cap_id`: permanently marking a root OU as controlled (blocking SpawnOU, CreateSubOU, SpinOutSubOU and the bypass meta-types) or moving a SubOU's pointer off its bound control. Its only callers, `tribe` and `lifecycle_ops`, pass OUs they have just created. Tests outside the framework use the new `#[test_only] ou::share_subou_for_testing`. First step of the version-gating design; the gate itself follows.
-
-## 2026-11-06 — actions pinned by SHA, GH_AUTH_TOKEN retired (DEVOPS-30, DEVOPS-22)
-
-Every `uses:` in `.github/` is pinned to a full commit SHA with the version in a comment; the shared `workflows` calls point at v0.7.0 (`511ec50`), and `deploy.yml` stays on the `@v0.7.0` tag because the `github-deploy-*` role trusts only that tag. The cortex-ingest call no longer passes `GH_AUTH_TOKEN`, and checkouts in build and test jobs use `persist-credentials: false`.
