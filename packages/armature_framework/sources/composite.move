@@ -65,6 +65,10 @@ const EExecutionPaused: u64 = 19;
 const EControllerPaused: u64 = 20;
 /// advance_step for a step type the OU has since disabled.
 const ETypeNotEnabled: u64 = 21;
+/// Board submit_composite by a member whose weight is below the effective
+/// propose_threshold (the highest of the Composite slot's and every step's),
+/// as `board_voting::EProposeThresholdNotMet` is for a standalone proposal.
+const EProposeThresholdNotMet: u64 = 22;
 
 // === Constants ===
 
@@ -243,9 +247,12 @@ fun add_step_unchecked<P: store>(frame: &mut CompositeFrame, ou: &OU, payload: P
 /// configs and the "Composite" type's own OU config, enforces submission-time
 /// floors for floor-gated step types, and creates a Proposal<CompositePayload>.
 ///
-/// The effective config governs the vote threshold, quorum, and delays. Because
-/// it is the max across all constituent steps, the composite can never pass
-/// under weaker requirements than any individual step would require standalone.
+/// The effective config governs the vote threshold, quorum, delays and who may
+/// propose. Because it is the max across all constituent steps, the composite
+/// can never pass under weaker requirements than any individual step would
+/// require standalone. The proposer is checked against its propose_threshold
+/// as `board_voting::submit_proposal` checks a standalone proposal
+/// (EProposeThresholdNotMet).
 #[allow(lint(share_owned, custom_state_change))]
 public fun submit_composite(
     ou: &OU,
@@ -262,6 +269,12 @@ public fun submit_composite(
     ou.governance().assert_board_member(proposer);
 
     let (payload, effective, floor, frame_id, step_count) = seal_and_share(ou, frame);
+
+    let propose_threshold = effective.propose_threshold();
+    if (propose_threshold > 0) {
+        let weight = ou.governance().proposer_weight(proposer);
+        assert!(weight >= propose_threshold, EProposeThresholdNotMet);
+    };
 
     proposal::create<CompositePayload>(
         ou.id(),
@@ -544,10 +557,10 @@ public fun step_types(frame: &CompositeFrame): vector<TypeName> {
 /// Compute the effective ProposalConfig for a composite as the component-wise
 /// max of the "Composite" base config and each step type's config, including
 /// expiry_ms, so no step gets a shorter voting period than it would alone.
-/// propose_threshold is maxed too: on a staked OU it is a token amount that
-/// gates proposing and executing, so wrapping a step in a composite must not
-/// lower it. Early pass is on only if the
-/// base config and every step allow it.
+/// propose_threshold is maxed too: it gates proposing in both governance
+/// models (and executing on a staked OU, where it is a token amount), so
+/// wrapping a step in a composite must not lower it. Early pass is on only if
+/// the base config and every step allow it.
 fun compute_effective_config(ou: &OU, step_types: &vector<TypeName>): ProposalConfig {
     let base = ou.type_config<CompositePayload>();
 

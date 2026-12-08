@@ -104,6 +104,18 @@ fun setup(sc: &mut Scenario): (ID, Child, Child) {
 /// SubOU object `subou_obj`, with the vault of the payload's `subou_id`.
 /// Returns whether the payload's FreezeAdminCap ended up in that vault.
 fun spin_out(sc: &mut Scenario, parent_id: ID, payload: Child, subou_obj: ID): bool {
+    spin_out_with(sc, parent_id, payload, subou_obj, config())
+}
+
+/// `spin_out` with `type_config` as the SpawnOU, SpinOutSubOU and CreateSubOU
+/// configs the payload hands the spun-out SubOU.
+fun spin_out_with(
+    sc: &mut Scenario,
+    parent_id: ID,
+    payload: Child,
+    subou_obj: ID,
+    type_config: ProposalConfig,
+): bool {
     sc.next_tx(CREATOR);
     let clock = clock::create_for_testing(sc.ctx());
     let mut parent = sc.take_shared_by_id<OU>(parent_id);
@@ -128,9 +140,9 @@ fun spin_out(sc: &mut Scenario, parent_id: ID, payload: Child, subou_obj: ID): b
             payload.subou_id,
             payload.control,
             payload.freeze_cap,
-            config(),
-            config(),
-            config(),
+            type_config,
+            type_config,
+            type_config,
         ),
         &freeze,
         &clock,
@@ -176,6 +188,25 @@ fun spin_out_cannot_take_another_subou_freeze_cap() {
         freeze_cap: second.freeze_cap,
     };
     spin_out(&mut sc, parent_id, crafted, first.subou_id);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = ou::EComposableCooldownConflict)]
+/// The handler writes the payload's three configs onto the spun-out SubOU
+/// through `ou::enable_proposal_type`, which holds the composability rule like
+/// every other writer: a composable config with a cooldown is refused.
+fun spin_out_refuses_a_composable_config_with_cooldown() {
+    let mut sc = ts::begin(CREATOR);
+    let (parent_id, first, _second) = setup(&mut sc);
+    let type_config = proposal::new_config(
+        5_000,
+        8_000,
+        0,
+        604_800_000,
+        0,
+        86_400_000,
+    ).with_composable_allowed(true);
+    spin_out_with(&mut sc, parent_id, first, first.subou_id, type_config);
     abort 0
 }
 

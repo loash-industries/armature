@@ -2,6 +2,8 @@
 module armature::board_voting_tests;
 
 use armature::board_voting;
+use armature::composite;
+use armature::composite_payload::CompositePayload;
 use armature::emergency::EmergencyFreeze;
 use armature::governance;
 use armature::ou::{Self, OU};
@@ -531,6 +533,87 @@ fun test_propose_threshold__above_board_weight_aborts() {
         );
         test_scenario::return_shared(ou);
     };
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+// === Test 13b: a composite keeps the propose_threshold ===
+
+/// Submit a one-step TestPayload composite as CREATOR.
+fun submit_test_composite(scenario: &mut test_scenario::Scenario, clock: &Clock) {
+    scenario.next_tx(CREATOR);
+    {
+        let ou = scenario.take_shared<OU>();
+        let mut frame = composite::new_frame(ou.id(), scenario.ctx());
+        composite::add_step(&mut frame, &ou, TestPayload { value: 3 });
+        composite::submit_composite(&ou, frame, option::none(), clock, scenario.ctx());
+        test_scenario::return_shared(ou);
+    };
+}
+
+#[test, expected_failure(abort_code = armature::composite::EProposeThresholdNotMet)]
+/// A type no board member may propose alone (propose_threshold 2) may not be
+/// proposed inside a composite either.
+fun test_propose_threshold__composite_keeps_step_threshold() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000_000);
+
+    create_ou_with_members(&mut scenario, vector[CREATOR, MEMBER_B]);
+    enable_test_payload(
+        &mut scenario,
+        proposal::new_config(5_000, 5_000, 2, 3_600_000, 0, 0).with_composable_allowed(true),
+    );
+    submit_test_composite(&mut scenario, &clock);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = armature::composite::EProposeThresholdNotMet)]
+/// The Composite slot's own propose_threshold applies too.
+fun test_propose_threshold__composite_keeps_base_threshold() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000_000);
+
+    create_ou_with_members(&mut scenario, vector[CREATOR, MEMBER_B]);
+    enable_test_payload(
+        &mut scenario,
+        proposal::new_config(5_000, 5_000, 0, 3_600_000, 0, 0).with_composable_allowed(true),
+    );
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        ou.test_update_config<CompositePayload>(
+            proposal::new_config(5_000, 5_000, 2, 3_600_000, 0, 0),
+        );
+        test_scenario::return_shared(ou);
+    };
+    submit_test_composite(&mut scenario, &clock);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test]
+/// A threshold a board member meets (1) still lets the member propose the
+/// composite.
+fun test_propose_threshold__composite_at_board_weight_passes() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000_000);
+
+    create_ou_with_members(&mut scenario, vector[CREATOR, MEMBER_B]);
+    enable_test_payload(
+        &mut scenario,
+        proposal::new_config(5_000, 5_000, 1, 3_600_000, 0, 0).with_composable_allowed(true),
+    );
+    submit_test_composite(&mut scenario, &clock);
+
+    scenario.next_tx(CREATOR);
+    assert!(test_scenario::has_most_recent_shared<Proposal<CompositePayload>>());
 
     clock.destroy_for_testing();
     scenario.end();

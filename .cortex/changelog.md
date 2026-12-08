@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-08 — close PR #184 review gaps: composable-cooldown rule, composite propose_threshold check, migration-locked TransferAssets
+
+- Extended the composable/cooldown conflict (`ou::EComposableCooldownConflict`, 35) to all config writers: `ou::enable_proposal_type` and `ou::update_proposal_config` now refuse a config that is both composable and has a cooldown, covering SpinOutSubOU payload configs and third-party TYPE_ADMIN types as `docs/unify_invocation_impl.md` requires.
+- Added a proposer check against the effective propose_threshold (highest of the Composite slot's and every step's) in `composite::submit_composite` with new error `composite::EProposeThresholdNotMet` (22); previously Board composites never checked it, so types with `propose_threshold >= 2` could be proposed inside a composite.
+- Made `ou::disable_proposal_type` and `ou::update_proposal_config` refuse to touch TransferAssets on a Migrating OU (new `ou::EMigrationTypeLocked`, 36), preventing a stale DisableProposalType/UpdateProposalConfig ticket or a later SpawnOU composite step from stranding the OU's assets. Also moved `assert_config_composability` out from under `apply_type_overrides`' doc comment, added 9 tests across `grant_tests`, `board_voting_tests`, and `spin_out_binding_tests`, and updated `docs/proposal-types.md` and `internal_workings.md`. armature_framework 719/719.
+
 ## 2026-12-08 — security review fixes for version gating, composite thresholds, and OU migration
 
 - Fixed `composite::enforce_version` in `composite.move` so a stale unsealed frame only fails the upper-bound check instead of aborting, since an unsealed `CompositeFrame` can be shared and aborting would revert a sweep batch; `add_step*`/`submit_composite` still refuse unsealed frames, and `version-gating.md` now documents that sweeps should skip unsealed frames.
