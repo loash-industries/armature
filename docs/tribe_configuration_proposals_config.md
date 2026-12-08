@@ -515,7 +515,7 @@ aborts at submission with `EInsufficientVotingWeight`; use the normal vote path.
 | `ProposeUpgrade` | Package upgrade authority is owners-only |
 | `SpawnOU` | Hierarchy-altering; blocked for SubOUs anyway |
 | `SpinOutSubOU` | Makes Officers independent; removes tribe oversight |
-| `CreateSubOU` | Blocked for SubOUs |
+| `CreateSubOU` / `CreateConfiguredSubOU` | Blocked for SubOUs |
 | `EnableBypassType` | Blocked for SubOUs; bypass authorisation is governance-sensitive |
 | `DisableBypassType` | Blocked for SubOUs |
 | `TransferAssets` | Migration primitive; should require full tribe vote |

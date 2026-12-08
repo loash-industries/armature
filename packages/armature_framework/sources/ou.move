@@ -29,6 +29,7 @@ use armature::update_freeze_exempt_types::UpdateFreezeExemptTypes;
 use armature::update_metadata::UpdateMetadata;
 use armature::update_proposal_config::UpdateProposalConfig;
 use armature::version;
+use std::internal::{Self, Permit};
 use std::string::String;
 use std::type_name::{Self, TypeName};
 use sui::dynamic_field as df;
@@ -273,6 +274,22 @@ public struct ProposalTypeInit has copy, drop, store {
     type_name: TypeName,
     display_key: std::ascii::String,
     config: ProposalConfig,
+}
+
+/// Payload: create a new Board-governance SubOU controlled by this OU, with
+/// `overrides` applied over the default SubOU proposal-type slots (the same
+/// SubOU-blocked-type and config-floor checks as construction). Executed by
+/// `lifecycle_ops::execute_create_configured_subou`.
+///
+/// It lives in `ou`, unlike the other payloads under `sources/types/`, because
+/// it holds `ProposalTypeInit` (defined here) and `ou` must also name it for
+/// its fixed bits and SubOU block: a separate module would be a dependency
+/// cycle.
+public struct CreateConfiguredSubOU has drop, store {
+    name: String,
+    initial_board: vector<address>,
+    metadata_uri: String,
+    overrides: vector<ProposalTypeInit>,
 }
 
 // === Events ===
@@ -533,11 +550,13 @@ public(package) fun create_subou_returning_vault(
 /// Returns the un-shared OU and FreezeAdminCap. The caller must set
 /// controller_cap_id via `share_subou()` before sharing.
 /// Companion objects (treasury, vault, charter, emergency) are shared internally.
-/// Hierarchy-altering proposal types (SpawnOU, SpinOutSubOU, CreateSubOU)
-/// and the bypass meta-types are excluded from the SubOU's default slots.
+/// Hierarchy-altering proposal types (SpawnOU, SpinOutSubOU, CreateSubOU,
+/// CreateConfiguredSubOU) and the bypass meta-types are excluded from the
+/// SubOU's default slots.
 ///
 /// Framework-only, like `share_subou`: outside the framework a SubOU can only
-/// be made through CreateSubOU or `tribe::create_wired_subou`, which bind its
+/// be made through CreateSubOU, CreateConfiguredSubOU or
+/// `tribe::create_wired_subou`, which bind its
 /// controller. Tests outside the package use `create_subou_for_testing`.
 public(package) fun create_subou(
     gov_init: &GovernanceTypeInit,
@@ -873,6 +892,7 @@ public fun is_framework_type(name: &TypeName): bool {
         || n == type_name_of<SpawnOU>()
         || n == type_name_of<SpinOutSubOU>()
         || n == type_name_of<CreateSubOU>()
+        || n == type_name_of<CreateConfiguredSubOU>()
         || n == type_name_of<TransferAssets>()
         || n == type_name_of<SetStakedParams>()
 }
@@ -893,8 +913,8 @@ public fun is_framework_type(name: &TypeName): bool {
 /// - TransferFreezeAdmin (unfreeze_all), UnfreezeProposalType, UpdateFreezeConfig,
 /// UpdateFreezeExemptTypes: FREEZE (governance changes to the EmergencyFreeze).
 /// - SpawnOU: MIGRATE (set_migrating).
-/// - CreateSubOU: VAULT_STORE + VAULT_EXTRACT (creates and stores a SubOUControl,
-/// stores the SubOU's FreezeAdminCap).
+/// - CreateSubOU, CreateConfiguredSubOU: VAULT_STORE + VAULT_EXTRACT (creates and
+/// stores a SubOUControl, stores the SubOU's FreezeAdminCap).
 /// - SpinOutSubOU: VAULT_BORROW + VAULT_EXTRACT (loans the SubOUControl, then
 /// extracts the FreezeAdminCap and destroys the control).
 /// - TransferAssets: TREASURY_WITHDRAW + VAULT_EXTRACT (moves coins and caps out).
@@ -929,7 +949,7 @@ public fun framework_permissions(name: &TypeName): u64 {
         permissions::emergency_freeze()
     } else if (n == type_name_of<SpawnOU>()) {
         permissions::migrate()
-    } else if (n == type_name_of<CreateSubOU>()) {
+    } else if (n == type_name_of<CreateSubOU>() || n == type_name_of<CreateConfiguredSubOU>()) {
         permissions::vault_store() | permissions::vault_extract()
     } else if (n == type_name_of<SpinOutSubOU>()) {
         permissions::vault_borrow() | permissions::vault_extract()
@@ -1137,6 +1157,36 @@ fun assert_may_change_permissions<P>(
 public fun assert_controller<P>(self: &OU, req: &ExecutionRequest<P>) {
     assert!(self.id() == req.req_ou_id(), EOUIdMismatch);
     assert!(req.req_is_privileged(), ENotPrivileged);
+}
+
+// === CreateConfiguredSubOU payload ===
+
+public fun new_create_configured_subou(
+    name: String,
+    initial_board: vector<address>,
+    metadata_uri: String,
+    overrides: vector<ProposalTypeInit>,
+): CreateConfiguredSubOU {
+    CreateConfiguredSubOU { name, initial_board, metadata_uri, overrides }
+}
+
+public fun ccs_name(self: &CreateConfiguredSubOU): &String { &self.name }
+
+public fun ccs_initial_board(self: &CreateConfiguredSubOU): &vector<address> {
+    &self.initial_board
+}
+
+public fun ccs_metadata_uri(self: &CreateConfiguredSubOU): &String { &self.metadata_uri }
+
+public fun ccs_overrides(self: &CreateConfiguredSubOU): &vector<ProposalTypeInit> {
+    &self.overrides
+}
+
+/// `Permit<CreateConfiguredSubOU>` for its handler in `lifecycle_ops`: the only
+/// way to spend or close an `ExecutionTicket<CreateConfiguredSubOU>` (see
+/// `proposal::ticket_request`). Here because only the defining module can mint it.
+public(package) fun create_configured_subou_permit(): Permit<CreateConfiguredSubOU> {
+    internal::permit()
 }
 
 // === Proposal-type registry: ProposalTypeInit ===
@@ -1491,6 +1541,7 @@ public fun is_subou_blocked_type(name: &TypeName): bool {
     n == type_name_of<SpawnOU>()
         || n == type_name_of<SpinOutSubOU>()
         || n == type_name_of<CreateSubOU>()
+        || n == type_name_of<CreateConfiguredSubOU>()
         || n == type_name_of<EnableBypassType>()
         || n == type_name_of<DisableBypassType>()
 }

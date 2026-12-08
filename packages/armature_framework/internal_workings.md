@@ -102,7 +102,7 @@ Every function below that takes an `ExecutionRequest` checks the request's OU, t
 | `borrow_cap_mut<T, P>()` | `VAULT_BORROW` + `T` in scope | Mutable borrow (a `TreasuryCap` borrow mints) |
 | `loan_cap<T, P>()` | `VAULT_BORROW` + `T` in scope | Temporary extract; returns `(T, CapLoan)` hot-potato |
 | `extract_cap<T, P>()` | `VAULT_EXTRACT` | Permanently remove capability from vault |
-| `create_subou_control<P>()` | `VAULT_EXTRACT`; `public(package)` | Create `SubOUControl` for a parent–child relationship (only caller: `CreateSubOU`, for the SubOU it just created) |
+| `create_subou_control<P>()` | `VAULT_EXTRACT`; `public(package)` | Create `SubOUControl` for a parent–child relationship (only callers: the `CreateSubOU` and `CreateConfiguredSubOU` handlers, for the SubOU just created) |
 | `destroy_subou_control<P>()` | `VAULT_EXTRACT` | Destroy `SubOUControl`, relinquishing parent authority |
 | `receive_cap<T, P>()` | `VAULT_EXTRACT` on the **sending** OU's request; `public(package)` | Cross-OU receive; no receiver OU check, so each caller ties sender to vault (SpinOutSubOU's own SubOU, TransferAssets' voted target, `controller::receive_cap_from_controller`) |
 | `receive_cap_authorized<T, Send, Recv>()` | `VAULT_EXTRACT` on sender, `VAULT_STORE` on receiver | Dual-authorized receive; asserts the vault belongs to `Recv`'s OU |
@@ -214,7 +214,7 @@ Handlers for framework types live in `armature_framework/sources/handlers` (only
 | `subou_ops` | `TransferCapToSubOU` | `extract_cap()` + `controller::receive_cap_from_controller()` | `transfer_cap_to_subou()` = VAULT_EXTRACT |
 | `subou_ops` | `ReclaimCapFromSubOU` | `loan_cap()` + `controller::privileged_extract()` + `store_cap()` | `reclaim_cap_from_subou()` = VAULT_BORROW + VAULT_STORE, scope `subou_control_scope()` = [`SubOUControl`] |
 | `subou_ops` | `PauseSubOUExecution`, `UnpauseSubOUExecution`, `ControllerBatch{Add,Remove}Members` | `loan_cap()` (SubOUControl), then SubOU mutators on a privileged request | `subou_control()` = VAULT_BORROW, scope [`SubOUControl`] |
-| `lifecycle_ops` (framework) | `CreateSubOU`, `SpawnOU`, `SpinOutSubOU`, `TransferAssets` | vault / `set_migrating` / controller calls | fixed |
+| `lifecycle_ops` (framework) | `CreateSubOU`, `CreateConfiguredSubOU`, `SpawnOU`, `SpinOutSubOU`, `TransferAssets` | vault / `set_migrating` / controller calls | fixed |
 | `upgrade_ops` | `ProposeUpgrade` | `capability_vault::loan_cap()` (UpgradeCap) | `propose_upgrade()` = VAULT_BORROW, scope `propose_upgrade_scope()` = [`UpgradeCap`] |
 
 Every handler follows the same pattern:
@@ -387,7 +387,7 @@ Framework payload types always hold exactly these bits (`ou::framework_permissio
 | DisableBypassType | TYPE_ADMIN, VAULT_EXTRACT | extracts the cap to destroy it, disables the type |
 | TransferFreezeAdmin, UnfreezeProposalType, UpdateFreezeConfig, UpdateFreezeExemptTypes | FREEZE | `unfreeze_all`, `governance_unfreeze_type`, `update_freeze_duration`, `add/remove_freeze_exempt_type` |
 | SpawnOU | MIGRATE | `set_migrating` |
-| CreateSubOU | VAULT_STORE, VAULT_EXTRACT | creates and stores a SubOUControl, stores the SubOU's FreezeAdminCap |
+| CreateSubOU, CreateConfiguredSubOU | VAULT_STORE, VAULT_EXTRACT | creates and stores a SubOUControl, stores the SubOU's FreezeAdminCap |
 | SpinOutSubOU | VAULT_BORROW (scope: SubOUControl), VAULT_EXTRACT | loans the SubOUControl, extracts the FreezeAdminCap, destroys the control |
 | TransferAssets | TREASURY_WITHDRAW, VAULT_EXTRACT | moves coins and caps to the successor |
 | CompositePayload | none | its ticket is consumed by `begin_pipeline` |

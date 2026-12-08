@@ -60,6 +60,10 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 
 Borrow permissions combine a type-based scope with an optional per-capability ID restriction. `ProposalConfig.borrow_ids` (empty = no ID restriction; non-empty = the capability's object ID must also be listed) is copied onto `ExecutionRequest` at mint on every execution path; controller requests carry none and stay privileged. `proposal::assert_may_borrow` checks scope first (`EBorrowScopeDenied`) then IDs (`EBorrowIdDenied`, code 30); IDs can only narrow, never widen, the type-based scope. Any ID change — including narrowing or clearing — is a grant under the VAULT_BORROW permission rules (meta-types or privileged only; composite typed steps refuse it via `EGrantInComposite`). `UpdateProposalConfig` accepts an optional trailing `borrow_ids` field, applied in `admin_ops` and preserved by `apply_type_overrides`.
 
+## Framework Proposal Types
+
+The framework supports OU-lifecycle proposal types executed by handlers in `lifecycle_ops`. Alongside `CreateSubOU`, the `CreateConfiguredSubOU` type (payload in `ou`) lets a parent OU vote a SubOU into existence with its proposal types pre-enabled and configured via `ProposalTypeInit` overrides. It is a framework type with fixed `VAULT_STORE|VAULT_EXTRACT` bits (80% floor), is blocked inside SubOUs, is not default-enabled or re-enabled by SpinOutSubOU, and is refused as a composite step (`EGrantInComposite`) because its overrides are grants.
+
 ## Recent Changes
 
 - **2026-12-05 — staked governance**: new immutable `armature_staking` package and `armature::staked_voting`; `GovernanceConfig` and the proposal snapshot become enums; `SetStakedParams`; staked floors. Fresh framework publish required. See `changelog.md` and `docs/staked-governance.md`.

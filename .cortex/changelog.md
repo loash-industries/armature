@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-08 — add CreateConfiguredSubOU framework proposal type
+
+- Added the `CreateConfiguredSubOU` proposal type in `ou.move` (`ou::new_create_configured_subou`, `ccs_*` accessors, `create_configured_subou_permit`), which creates a SubOU like `CreateSubOU` but applies a vector of `ProposalTypeInit` overrides to the new SubOU's slots, so a parent OU can vote a SubOU into existence with its proposal types pre-enabled and configured. The payload lives in `ou` (rather than its own module) because it holds `ProposalTypeInit` and `ou` must name it.
+- Implemented `lifecycle_ops::execute_create_configured_subou`, sharing a private helper with `execute_create_subou` (same version floors, vault/OU check, SubOUControl minted into and FreezeAdminCap stored in the parent vault) and emitting `SubOUConfigured` with the overridden type names. Registered like `CreateSubOU`: framework type with fixed `VAULT_STORE|VAULT_EXTRACT` bits (80% floor), SubOU-blocked, not default-enabled, not re-enabled by SpinOutSubOU, and refused as a composite step (`EGrantInComposite`) since its overrides are grants. Overrides pass SubOU construction checks (`EBlockedProposalType`, `EThresholdBelowMinimum`); added `lifecycle_ops::last_created_subou_id_for_testing`.
+- Added tests in `create_configured_subou_tests.move` (7 framework e2e/edge cases, 1 version-gate, 2 proposal flows including a single-vote `SendCoin<SUI>` from the new SubOU) and updated docs and specs (`docs/proposal-types.md`, `docs/package-boundaries.md`, `docs/tribe_configuration_proposals_config.md`, `specs/03_core_spec.md`, `specs/tests/17_coverage_summary.md`).
+
 ## 2026-12-08 — borrow-ID review follow-up: SpinOutSubOU attribution, test count, override docs
 
 - Rewrote the 2026-12-05 SpinOutSubOU changelog entry: the `ESubOUMismatch` / `EFreezeCapMismatch` binding checks reached `cycle-8` through a separate port, so the entry now credits the borrow-ID change only with its pinned SpinOutSubOU tests and docs. Corrected the borrow-ID entry's test count to `armature_framework` 757/757.

@@ -20,6 +20,7 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `freeze_path_tests` | 7 |
 | | `gate_tests` | 34 |
 | | `lifecycle_ops_tests` | 5 |
+| | `create_configured_subou_tests` | 7 |
 | | `permissions_tests` | 35 |
 | | `proposal_tests` | 42 |
 | | `spend_guard_tests` | 9 |
@@ -27,7 +28,7 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `treasury_vault_tests` | 17 |
 | | `tribe_tests` | 41 |
 | | `sources/utils.move` (unit tests) | 8 |
-| | **framework total** | **410** |
+| | **framework total** | **418** |
 | `armature_proposals` | `admin_ops_tests` | 21 |
 | | `board_ops_tests` | 6 |
 | | `charter_tests` | 2 |
@@ -38,10 +39,11 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `member_ops_tests` | 15 |
 | | `migration_tests` | 4 |
 | | `subou_ops_tests` | 16 |
+| | `create_configured_subou_tests` | 2 |
 | | `treasury_ops_tests` | 9 |
 | | `tribe_setup_tests` | 4 |
 | | `upgrade_ops_tests` | 2 |
-| | **proposals total** | **121** |
+| | **proposals total** | **123** |
 | `armature_world_bridge` | `autojoin_e2e_tests` | 8 |
 | | `tribe_allowlist_tests` | 12 |
 | | **world bridge total** | **20** |
@@ -161,7 +163,7 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 | Creation shares the OU and its four companions and routes the `FreezeAdminCap` | `test_create_ou`, `test_ou_created_event`, `test_create_returning_vault_ids_are_consistent`, `test_create_returning_vault_vault_starts_empty`, `test_create_returning_vault_other_companions_are_shared`, `create_tribe_freeze_caps_routed_correctly`, `create_tribe_all_companion_objects_are_shared`, `create_wired_subou_freeze_cap_routed_to_admin` | `create_tribe_aborts_on_empty_tribe_board` (+2) | ou, tribe |
 | Governance is Board and stays Board | `test_governance_type_immutable_after_creation`, `test_board_governance_persists_across_proposals` | Structural: no mutator changes the model | ou |
 | A controlled SubOU cannot enable hierarchy or bypass meta-types | `enable_non_blocked_type_succeeds_for_subou_with_controller`, `enable_blocked_type_succeeds_for_independent_ou`, `create_tribe_configured_parent_can_override_subou_blocked_type` | `enable_blocked_type_aborts_for_subou_with_controller` (`admin_ops::ESubOUBlockedType`), `create_wired_subou_aborts_on_blocked_type`, `create_tribe_configured_subou_still_rejects_blocked_type` (`ou::EBlockedProposalType`) | admin_ops, tribe |
-| CreateSubOU: child controlled, control and freeze cap in the parent vault | `create_subou_e2e`, `create_multi_member_subou`, `create_subou_and_spin_out_e2e`, `create_wired_subou_subou_is_controlled`, `create_wired_subou_wires_control_into_parent_vault`, `create_tribe_control_hierarchy_is_tribe_officers_members` | `create_subou_vault_mismatch_aborts` (`lifecycle_ops::EVaultOUMismatch`) | subou_ops, migration, tribe |
+| CreateSubOU, CreateConfiguredSubOU: child controlled, control and freeze cap in the parent vault | `create_configured_subou_e2e`, `create_subou_e2e`, `create_multi_member_subou`, `create_subou_and_spin_out_e2e`, `create_wired_subou_subou_is_controlled`, `create_wired_subou_wires_control_into_parent_vault`, `create_tribe_control_hierarchy_is_tribe_officers_members` | `create_subou_vault_mismatch_aborts` (`lifecycle_ops::EVaultOUMismatch`) | subou_ops, migration, tribe |
 | Controller pause blocks the SubOU's execution paths; only a privileged request sets it | `pause_and_unpause_subou_e2e` | `paused_subou_blocks_execution`, `authorize_execution_blocks_when_controller_paused`, `test_sve__controller_paused_aborts` (`board_voting::EControllerPaused`), `external_executed_create_controller_paused_aborts` (`external_execution::EControllerPaused`), `set_controller_paused_needs_privileged_request` (`ou::ENotPrivileged`) | subou_ops, controller, submit_vote_execute, external_execution, gate |
 | `privileged_submit` / `privileged_consume` check the control's SubOU | `privileged_submit_records_execution_in_events`, `controller_set_board_via_privileged_submit` | `privileged_submit_rejects_wrong_control`, `privileged_consume_rejects_wrong_control` (`controller::EControlMismatch`), `privileged_submit_rejects_inactive_subou` (`controller::EOUNotActive`) | controller, migration |
 | Controller-side types act on the SubOU without its vote | `transfer_cap_to_subou_e2e`, `reclaim_cap_from_subou_e2e`, `controller_batch_add_members_e2e`, `controller_batch_add_members_existing_skipped`, `controller_batch_remove_members_e2e` | `reclaim_cap_wrong_vault_aborts`, `controller_batch_remove_members_nonmember_aborts`, `controller_batch_add_members_empty_aborts`, `controller_batch_remove_members_empty_aborts` (`subou_ops::EEmptyBatch`), `controller_batch_add_members_oversize_aborts`, `controller_batch_remove_members_oversize_aborts` (`subou_ops::EBatchTooLarge`) | subou_ops |
@@ -178,7 +180,7 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 
 ## Proposal Type Coverage
 
-39 payload types across four packages (38 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
+40 payload types across four packages (39 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
 
 | # | Type | Package | Happy path | Abort | Suites |
 |---|------|---------|-----------|-------|--------|
@@ -199,28 +201,29 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 | 15 | `UpdateFreezeExemptTypes` | framework | `add_freeze_exempt_type_e2e`, `remove_freeze_exempt_type_e2e` | `remove_mandatory_exempt_type_aborts` | freeze_ops |
 | 16 | `SpawnOU` | framework | `spawn_ou_and_destroy_origin_e2e`, `migration_with_transfer_assets_e2e`, `enable_blocked_type_succeeds_for_independent_ou` | `enable_blocked_type_aborts_for_subou_with_controller`, `framework_type_fixed_bits_need_their_floor`, `create_wired_subou_aborts_on_blocked_type` | migration, admin_ops, permissions, tribe |
 | 17 | `CreateSubOU` | framework | `create_subou_e2e`, `create_multi_member_subou`, `create_subou_and_spin_out_e2e` | `create_subou_vault_mismatch_aborts`, `create_tribe_configured_subou_still_rejects_blocked_type` | subou_ops, migration, tribe |
-| 18 | `SpinOutSubOU` | framework | `create_subou_and_spin_out_e2e`, `spin_out_subou_scope_is_subou_control` | — | migration, borrow_scope |
-| 19 | `TransferAssets` | framework | `transfer_assets_moves_listed_coin_to_target`, `migration_with_transfer_assets_e2e` | `transfer_assets_finish_with_unmoved_asset_aborts`, `transfer_assets_unlisted_coin_aborts`, `transfer_assets_same_coin_twice_aborts`, `transfer_assets_wrong_target_aborts` | lifecycle_ops, migration |
-| 20 | `CompositePayload` | framework | 7 `composite_*_e2e` tests, `composite_frame_is_sealed_after_submit` | 9 composite abort tests (see Composite proposals) | composite (fw, pr) |
-| 21 | `SendCoin<T>` | proposals | `send_coin_e2e`, `composite_send_coin_step_e2e`, `medium_enterprise_lifecycle` | `send_coin_insufficient_balance_aborts`, `composite_send_coin_step_cannot_add_member` | treasury_ops, composite (pr), lifecycle |
-| 22 | `SendCoinToOU<T>` | proposals | `send_coin_to_ou_e2e`, `composite_send_coin_to_ou_step_e2e` | `send_coin_to_ou_target_mismatch_aborts` | treasury_ops, composite (pr) |
-| 23 | `SendSmallPayment<T>` | proposals | `basic_payment_within_cap_succeeds`, `epoch_rollover_resets_spend_tracking`, `multiple_coin_types_independent_state`, `small_startup_lifecycle` | `payment_exceeding_cap_aborts` | treasury_ops, lifecycle |
-| 24 | `AdoptCurrency<T>` | proposals | every currency test (the `adopt_glyph` setup votes an `AdoptCurrency<GLYPH>`) | — | currency_ops |
-| 25 | `MintCoin<T>` | proposals | `mint_into_treasury`, `mint_to_recipient` | `mint_into_foreign_treasury_aborts`, `mint_with_unknown_cap_aborts` (`currency_ops::ECapNotInVault`) | currency_ops |
-| 26 | `MintAllowance<T>` | proposals | `mint_allowance_bypass_allowed_minter_mints_within_cap`, `mint_allowance_bypass_cap_is_stored` | `mint_allowance_bypass_outsider_aborts`, `mint_allowance_bypass_over_cap_aborts`, `mint_allowance_bypass_unconfigured_aborts`, `mint_allowance_bypass_disabled_aborts` | currency_ops |
-| 27 | `ConfigureMintAllowance<T>` | proposals | the `configure_allowance` setup of the `mint_allowance_bypass_*` tests (atomic path) | — | currency_ops |
-| 28 | `BurnCoin<T>` | proposals | `burn_from_treasury` | — | currency_ops |
-| 29 | `ReturnCurrencyCap<T>` | proposals | `return_cap_relinquishes_custody` | — | currency_ops |
-| 30 | `TransferCapToSubOU` | proposals | `transfer_cap_to_subou_e2e` | — | subou_ops |
-| 31 | `ReclaimCapFromSubOU` | proposals | `reclaim_cap_from_subou_e2e` | `reclaim_cap_wrong_vault_aborts` | subou_ops |
-| 32 | `PauseSubOUExecution` | proposals | `pause_and_unpause_subou_e2e` | `paused_subou_blocks_execution` (effect of the pause) | subou_ops |
-| 33 | `UnpauseSubOUExecution` | proposals | `pause_and_unpause_subou_e2e` | — | subou_ops |
-| 34 | `ControllerBatchAddMembers` | proposals | `controller_batch_add_members_e2e`, `controller_batch_add_members_existing_skipped` | `controller_batch_add_members_empty_aborts`, `controller_batch_add_members_oversize_aborts` | subou_ops |
-| 35 | `ControllerBatchRemoveMembers` | proposals | `controller_batch_remove_members_e2e` | `controller_batch_remove_members_nonmember_aborts`, `controller_batch_remove_members_empty_aborts`, `controller_batch_remove_members_oversize_aborts` | subou_ops |
-| 36 | `ProposeUpgrade` | proposals | `upgrade_e2e` | `upgrade_vault_mismatch_aborts` | upgrade_ops |
-| 37 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
-| 38 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
-| 39 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
+| 18 | `CreateConfiguredSubOU` | framework | `create_configured_subou_e2e`, `create_configured_subou_with_proposals_types_e2e` (proposals) | `create_configured_subou_vault_mismatch_aborts`, `create_configured_subou_blocked_type_aborts`, `create_configured_subou_nested_aborts` (`ou::EBlockedProposalType`), `create_configured_subou_under_floor_aborts`, `create_configured_subou_under_floor_upgrade_aborts` (`ou::EThresholdBelowMinimum`), `create_configured_subou_refused_in_composite` (`composite::EGrantInComposite`) | create_configured_subou (fw, pr) |
+| 19 | `SpinOutSubOU` | framework | `create_subou_and_spin_out_e2e`, `spin_out_subou_scope_is_subou_control` | — | migration, borrow_scope |
+| 20 | `TransferAssets` | framework | `transfer_assets_moves_listed_coin_to_target`, `migration_with_transfer_assets_e2e` | `transfer_assets_finish_with_unmoved_asset_aborts`, `transfer_assets_unlisted_coin_aborts`, `transfer_assets_same_coin_twice_aborts`, `transfer_assets_wrong_target_aborts` | lifecycle_ops, migration |
+| 21 | `CompositePayload` | framework | 7 `composite_*_e2e` tests, `composite_frame_is_sealed_after_submit` | 9 composite abort tests (see Composite proposals) | composite (fw, pr) |
+| 22 | `SendCoin<T>` | proposals | `send_coin_e2e`, `composite_send_coin_step_e2e`, `medium_enterprise_lifecycle` | `send_coin_insufficient_balance_aborts`, `composite_send_coin_step_cannot_add_member` | treasury_ops, composite (pr), lifecycle |
+| 23 | `SendCoinToOU<T>` | proposals | `send_coin_to_ou_e2e`, `composite_send_coin_to_ou_step_e2e` | `send_coin_to_ou_target_mismatch_aborts` | treasury_ops, composite (pr) |
+| 24 | `SendSmallPayment<T>` | proposals | `basic_payment_within_cap_succeeds`, `epoch_rollover_resets_spend_tracking`, `multiple_coin_types_independent_state`, `small_startup_lifecycle` | `payment_exceeding_cap_aborts` | treasury_ops, lifecycle |
+| 25 | `AdoptCurrency<T>` | proposals | every currency test (the `adopt_glyph` setup votes an `AdoptCurrency<GLYPH>`) | — | currency_ops |
+| 26 | `MintCoin<T>` | proposals | `mint_into_treasury`, `mint_to_recipient` | `mint_into_foreign_treasury_aborts`, `mint_with_unknown_cap_aborts` (`currency_ops::ECapNotInVault`) | currency_ops |
+| 27 | `MintAllowance<T>` | proposals | `mint_allowance_bypass_allowed_minter_mints_within_cap`, `mint_allowance_bypass_cap_is_stored` | `mint_allowance_bypass_outsider_aborts`, `mint_allowance_bypass_over_cap_aborts`, `mint_allowance_bypass_unconfigured_aborts`, `mint_allowance_bypass_disabled_aborts` | currency_ops |
+| 28 | `ConfigureMintAllowance<T>` | proposals | the `configure_allowance` setup of the `mint_allowance_bypass_*` tests (atomic path) | — | currency_ops |
+| 29 | `BurnCoin<T>` | proposals | `burn_from_treasury` | — | currency_ops |
+| 30 | `ReturnCurrencyCap<T>` | proposals | `return_cap_relinquishes_custody` | — | currency_ops |
+| 31 | `TransferCapToSubOU` | proposals | `transfer_cap_to_subou_e2e` | — | subou_ops |
+| 32 | `ReclaimCapFromSubOU` | proposals | `reclaim_cap_from_subou_e2e` | `reclaim_cap_wrong_vault_aborts` | subou_ops |
+| 33 | `PauseSubOUExecution` | proposals | `pause_and_unpause_subou_e2e` | `paused_subou_blocks_execution` (effect of the pause) | subou_ops |
+| 34 | `UnpauseSubOUExecution` | proposals | `pause_and_unpause_subou_e2e` | — | subou_ops |
+| 35 | `ControllerBatchAddMembers` | proposals | `controller_batch_add_members_e2e`, `controller_batch_add_members_existing_skipped` | `controller_batch_add_members_empty_aborts`, `controller_batch_add_members_oversize_aborts` | subou_ops |
+| 36 | `ControllerBatchRemoveMembers` | proposals | `controller_batch_remove_members_e2e` | `controller_batch_remove_members_nonmember_aborts`, `controller_batch_remove_members_empty_aborts`, `controller_batch_remove_members_oversize_aborts` | subou_ops |
+| 37 | `ProposeUpgrade` | proposals | `upgrade_e2e` | `upgrade_vault_mismatch_aborts` | upgrade_ops |
+| 38 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
+| 39 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
+| 40 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
 
 ## Demo Flow Coverage
 
