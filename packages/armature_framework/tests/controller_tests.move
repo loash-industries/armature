@@ -334,6 +334,7 @@ fun privileged_submit_rejects_inactive_subou() {
         subou.set_controller_for_testing(object::id(&control));
 
         // Transition SubOU to Migrating
+        subou.enable_transfer_assets_for_testing();
         let req = proposal::new_execution_request_for_testing<TestPayload>(
             object::id(&subou),
             object::id_from_address(@0xBEEF),

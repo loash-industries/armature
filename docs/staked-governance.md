@@ -44,7 +44,7 @@ A proposal created in epoch `E` counts each delegate's weight as it stood at the
 
 1. `staking::init_scope<T>(registry, ou_id)` once per OU (normally in the creation PTB).
 2. Delegates call `staking::register_delegate<T>(registry, ou_id)`; holders `stake`, `add_stake`, `redelegate`, `unstake`.
-3. `staked_voting::submit_proposal<P, T>` (or `submit_composite<T>`, or `admin_ops::propose_update_proposal_config_staked<T>`). The proposer's weight must reach the type's `propose_threshold`, `min_vote_power` and `min_propose_bps` of the total.
+3. `staked_voting::submit_proposal<P, T>` (or `submit_composite<T>`, or `admin_ops::propose_update_proposal_config_staked<T>`). The proposer's weight must reach the type's `propose_threshold`, `min_vote_power` and `min_propose_bps` of the total. For a composite, `propose_threshold` is the highest of the Composite slot's and every step type's, so wrapping a type in a composite never lowers it.
 4. `staked_voting::vote<P, T>`. Final; no abstain.
 5. Outcome at the deadline: `staked_voting::finalize` (anyone) marks a passing tally Passed with `passed_at_ms` = the deadline. Types with `early_pass` pass as soon as YES reaches `approval_threshold` of the whole total (and both quorums are met), and can execute in the same PTB.
 6. `staked_voting::ticket_from_vote<P, T>` (a delegate at or above `propose_threshold` and `min_vote_power` for the current epoch) or `ticket_from_vote_by_executor<P>` (a listed executor). `_readonly` variants for types with no cooldown.

@@ -146,6 +146,7 @@ These mint requests rather than consume them:
 | Function | Gate | Effect |
 |----------|------|--------|
 | `board_voting::submit_proposal<P>()` | Board member; type enabled; EnableProposalType config ≥ 80% | Create a shared `Proposal<P>` |
+| `composite::submit_composite()` | Board member whose weight meets the effective `propose_threshold` (the highest of the Composite slot's and every step's; `EProposeThresholdNotMet`); OU active; frame built by a supported release | Seal and share the frame; create a shared `Proposal<CompositePayload>` with the effective config |
 | `board_voting::vote<P>()` | Member at `snapshot_version`; no double vote; voting period open | Cast vote; may transition to `Passed` |
 | `board_voting::ticket_from_vote<P>()` | Current board member; type enabled, not frozen, not paused | Delete the proposal, return a ticket carrying the slot's bits |
 | `board_voting::submit_vote_execute<P>()` | Board member whose single vote passes | Submit, vote and execute in one PTB |

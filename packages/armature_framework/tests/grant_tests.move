@@ -17,6 +17,7 @@ use armature::governance;
 use armature::ou::{Self, OU};
 use armature::permissions;
 use armature::proposal::{Self, ExecutionRequest};
+use armature::transfer_assets::TransferAssets;
 use armature::treasury_vault::TreasuryVault;
 use armature::tribe;
 use std::string;
@@ -204,6 +205,50 @@ fun update_proposal_config_with_type_admin() {
     });
 }
 
+#[test, expected_failure(abort_code = armature::ou::EComposableCooldownConflict)]
+/// The composability rule holds for every TYPE_ADMIN caller (SpinOutSubOU's
+/// configs, extension types), not only the native EnableProposalType handler.
+fun enable_proposal_type_refuses_composable_with_cooldown() {
+    run!(|ou, _, _, _, _, _| {
+        let r = only(ou, permissions::type_admin());
+        let config = proposal::new_config(
+            5_000,
+            5_000,
+            0,
+            604_800_000,
+            0,
+            86_400_000,
+        ).with_composable_allowed(true);
+        ou.enable_proposal_type<Probe, Probe>(b"Probe".to_ascii_string(), config, &r);
+        done(r);
+    });
+}
+
+#[test, expected_failure(abort_code = armature::ou::EComposableCooldownConflict)]
+/// AddMember is composable by default. Giving it a cooldown through the ou
+/// writer is refused, as the native UpdateProposalConfig handler refuses it.
+fun update_proposal_config_refuses_composable_with_cooldown() {
+    run!(|ou, _, _, _, _, _| {
+        let r = only(ou, permissions::type_admin());
+        let name = type_name::with_defining_ids<AddMember>();
+        let old = ou.type_config_by_name(&name);
+        assert!(old.composable_allowed());
+        let config = proposal::new_config(
+            old.quorum(),
+            old.approval_threshold(),
+            old.propose_threshold(),
+            old.expiry_ms(),
+            old.execution_delay_ms(),
+            86_400_000,
+        )
+            .with_composable_allowed(true)
+            .with_permissions(old.permissions())
+            .with_borrow_scope(old.borrow_scope());
+        ou.update_proposal_config(name, config, &r);
+        done(r);
+    });
+}
+
 #[test]
 fun set_staked_params_with_type_admin() {
     let mut scenario = test_scenario::begin(CREATOR);
@@ -239,10 +284,100 @@ fun set_execution_paused_with_pause() {
 #[test]
 fun set_migrating_with_migrate() {
     run!(|ou, _, _, _, _, _| {
+        ou.enable_transfer_assets_for_testing();
         let r = only(ou, permissions::migrate());
         ou.set_migrating(object::id_from_address(@0x2), &r);
         done(r);
         assert!(ou.status().is_migrating());
+    });
+}
+
+#[test, expected_failure(abort_code = armature::ou::EMigrationNeedsTransferAssets)]
+/// Migrating is irreversible and only TransferAssets runs on a Migrating OU,
+/// so an OU without a TransferAssets slot may not start migrating.
+fun set_migrating_without_transfer_assets_aborts() {
+    run!(|ou, _, _, _, _, _| {
+        let r = only(ou, permissions::migrate());
+        ou.set_migrating(object::id_from_address(@0x2), &r);
+        done(r);
+    });
+}
+
+#[test, expected_failure(abort_code = armature::ou::EOUNotActive)]
+/// A second migration (two SpawnOU tickets minted while the OU was Active)
+/// may not overwrite the first successor.
+fun set_migrating_twice_aborts() {
+    run!(|ou, _, _, _, _, _| {
+        ou.enable_transfer_assets_for_testing();
+        let r = only(ou, permissions::migrate());
+        ou.set_migrating(object::id_from_address(@0x2), &r);
+        ou.set_migrating(object::id_from_address(@0x3), &r);
+        done(r);
+    });
+}
+
+/// Enable TransferAssets and move the OU to Migrating.
+fun migrate(ou: &mut OU) {
+    ou.enable_transfer_assets_for_testing();
+    let r = only(ou, permissions::migrate());
+    ou.set_migrating(object::id_from_address(@0x2), &r);
+    done(r);
+}
+
+#[test, expected_failure(abort_code = armature::ou::EMigrationTypeLocked)]
+/// A DisableProposalType ticket minted while the OU was Active can run after
+/// SpawnOU in the same PTB, or as a later step of the composite that ran
+/// SpawnOU. It may not remove TransferAssets, the only type a Migrating OU
+/// accepts.
+fun disable_proposal_type_keeps_transfer_assets_while_migrating() {
+    run!(|ou, _, _, _, _, _| {
+        migrate(ou);
+        let r = only(ou, permissions::type_admin());
+        ou.disable_proposal_type(type_name::with_defining_ids<TransferAssets>(), &r);
+        done(r);
+    });
+}
+
+#[test, expected_failure(abort_code = armature::ou::EMigrationTypeLocked)]
+/// Nor may a stale UpdateProposalConfig change it, e.g. to a propose_threshold
+/// no board member can reach.
+fun update_proposal_config_keeps_transfer_assets_while_migrating() {
+    run!(|ou, _, _, _, _, _| {
+        migrate(ou);
+        let r = only(ou, permissions::type_admin());
+        let name = type_name::with_defining_ids<TransferAssets>();
+        let old = ou.type_config_by_name(&name);
+        let config = proposal::new_config(
+            old.quorum(),
+            old.approval_threshold(),
+            2,
+            old.expiry_ms(),
+            old.execution_delay_ms(),
+            old.cooldown_ms(),
+        )
+            .with_permissions(old.permissions())
+            .with_borrow_scope(old.borrow_scope());
+        ou.update_proposal_config(name, config, &r);
+        done(r);
+    });
+}
+
+#[test]
+/// The lock is only for a Migrating OU: while Active, TransferAssets can be
+/// disabled like any other type, and other types stay editable while Migrating.
+fun disable_proposal_type_transfer_assets_while_active() {
+    run!(|ou, _, _, _, _, _| {
+        ou.enable_transfer_assets_for_testing();
+        let r = only(ou, permissions::type_admin());
+        ou.disable_proposal_type(type_name::with_defining_ids<TransferAssets>(), &r);
+        done(r);
+        assert!(!ou.is_type_enabled<TransferAssets>());
+
+        migrate(ou);
+        let r = only(ou, permissions::type_admin());
+        ou.disable_proposal_type(type_name::with_defining_ids<AddMember>(), &r);
+        done(r);
+        assert!(!ou.is_type_enabled<AddMember>());
     });
 }
 

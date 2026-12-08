@@ -858,6 +858,46 @@ fun composite_of_early_pass_steps_may_pass_early() {
     sc.end();
 }
 
+/// Wrapping a step in a composite doesn't lower its `propose_threshold`: the
+/// effective config takes the highest of the base and every step, so D1
+/// (weight 600) can't submit a composite whose Payload step asks for 601.
+#[test, expected_failure(abort_code = staked_voting::EProposeThresholdNotMet)]
+fun composite_keeps_a_step_propose_threshold() {
+    let (mut sc, ou_id) = setup_full(
+        1,
+        1,
+        1,
+        vector[],
+        vector[600, 300, 100],
+        proposal::new_config(1_000, 5_000, 601, WEEK, 0, 0).with_composable_allowed(true),
+    );
+    let clock = clock::create_for_testing(sc.ctx());
+    submit_composite_of(&mut sc, ou_id, false, &clock);
+    abort 0
+}
+
+#[test]
+fun composite_effective_propose_threshold_is_the_highest_step() {
+    let (mut sc, ou_id) = setup_full(
+        1,
+        1,
+        1,
+        vector[],
+        vector[600, 300, 100],
+        proposal::new_config(1_000, 5_000, 600, WEEK, 0, 0).with_composable_allowed(true),
+    );
+    let clock = clock::create_for_testing(sc.ctx());
+    submit_composite_of(&mut sc, ou_id, false, &clock);
+    sc.next_tx(CREATOR);
+    {
+        let prop = sc.take_shared<Proposal<CompositePayload>>();
+        assert!(prop.config().propose_threshold() == 600);
+        ts::return_shared(prop);
+    };
+    clock.destroy_for_testing();
+    sc.end();
+}
+
 /// Submit a composite as D1: a Payload step, plus an UpdateMetadata step if
 /// `with_metadata`.
 fun submit_composite_of(sc: &mut Scenario, ou_id: ID, with_metadata: bool, clock: &Clock) {
@@ -1477,6 +1517,7 @@ fun roster_mutator_aborts_on_staked_ou() {
 
 fun spawn(sc: &mut Scenario, ou_id: ID, init: governance::GovernanceTypeInit): ID {
     let mut ou = sc.take_shared_by_id<OU>(ou_id);
+    ou.enable_transfer_assets_for_testing();
     let ticket = proposal::new_standalone_ticket_for_testing(
         ou_id,
         object::id_from_address(@0x1),

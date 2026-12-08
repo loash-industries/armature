@@ -186,6 +186,26 @@ fun create_configured_refuses_roster_type_on_staked() {
     sc.end();
 }
 
+#[test, expected_failure(abort_code = ou::EComposableCooldownConflict)]
+/// AddMember is composable by default. An override that adds a cooldown keeps
+/// it composable, which the vote paths refuse, so the constructor does too.
+fun create_configured_refuses_cooldown_on_a_composable_type() {
+    let mut sc = ts::begin(CREATOR);
+    org::create_configured(
+        &governance::init_board(vector[CREATOR]),
+        string::utf8(b"Configured"),
+        string::utf8(b""),
+        vector[
+            ou::new_type_init<AddMember>(
+                b"AddMember".to_ascii_string(),
+                proposal::new_config(5_000, 5_000, 0, WEEK, 0, DAY),
+            ),
+        ],
+        sc.ctx(),
+    );
+    sc.end();
+}
+
 #[test]
 fun create_configured_board_matches_ou_create() {
     let mut sc = ts::begin(CREATOR);
