@@ -260,3 +260,33 @@ fun set_staked_params_retired() {
     ou.set_staked_params(1, 1, 1, vector[], &r);
     abort
 }
+
+// === Minted floor (proposals a retired release created) ===
+
+fun stale_minted_proposal(sc: &Scenario): Proposal<Payload> {
+    let mut prop = sc.take_shared<Proposal<Payload>>();
+    prop.set_proposal_minted_floor_for_testing(version::stale_stamp_for_testing());
+    prop
+}
+
+#[test, expected_failure(abort_code = version::EMintedByRetiredVersion)]
+fun vote_rejects_retired_minted_proposal_staked_voting() {
+    let (mut sc, ou_id) = with_proposal();
+    let clock = clock::create_for_testing(sc.ctx());
+    let mut prop = stale_minted_proposal(&sc);
+    let ou = sc.take_shared<OU>();
+    let d = take_delegate(&sc, ou_id, D1);
+    let cap = sc.take_from_sender<DelegateCap>();
+    staked_voting::vote(&mut prop, &ou, &d, &cap, true, &clock, sc.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = version::EMintedByRetiredVersion)]
+fun finalize_rejects_retired_minted_proposal_staked_voting() {
+    let (mut sc, _ou_id) = with_proposal();
+    let clock = clock::create_for_testing(sc.ctx());
+    let mut prop = stale_minted_proposal(&sc);
+    let ou = sc.take_shared<OU>();
+    staked_voting::finalize(&mut prop, &ou, &clock);
+    abort
+}

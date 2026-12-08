@@ -218,6 +218,11 @@ public struct Proposal<P: store> has key {
     status: ProposalStatus,
     /// Version floor (see `version`): the OU's floor at submit.
     min_version: u64,
+    /// `min_version` as the creating release set it. Never raised. Below
+    /// `MIN_SUPPORTED` means a retired release created the proposal, so its
+    /// votes and tally were counted by retired code: current code will not
+    /// vote on, finalize or execute it (`check_minted_floor`).
+    minted_floor: u64,
 }
 
 // === Events ===
@@ -635,6 +640,7 @@ fun create_internal<P: store>(
 ) {
     // Serialise before moving into the Option so the event captures the payload.
     let payload_bcs = std::bcs::to_bytes(&payload);
+    let floor = version::floor_for_new(min_version);
 
     let proposal = Proposal<P> {
         id: object::new(ctx),
@@ -652,7 +658,8 @@ fun create_internal<P: store>(
         created_at_ms: clock.timestamp_ms(),
         passed_at_ms: option::none(),
         status: ProposalStatus::Active,
-        min_version: version::floor_for_new(min_version),
+        min_version: floor,
+        minted_floor: floor,
     };
 
     let proposal_id = object::id(&proposal);
@@ -686,6 +693,7 @@ public(package) fun record_vote<P: store>(
     clock: &Clock,
     ctx: &TxContext,
 ) {
+    self.check_minted_floor();
     assert!(self.status.is_active(), ENotActive);
     assert!(clock.timestamp_ms() < self.voting_deadline_ms(), EVotingClosed);
 
@@ -750,6 +758,7 @@ public(package) fun record_staked_vote<P: store>(
     clock: &Clock,
     ctx: &TxContext,
 ) {
+    self.check_minted_floor();
     assert!(self.status.is_active(), ENotActive);
     let now = clock.timestamp_ms();
     assert!(now < self.voting_deadline_ms(), EVotingClosed);
@@ -800,6 +809,7 @@ public(package) fun record_staked_vote<P: store>(
 /// Anyone may call it. `passed_at_ms` is set to the deadline, not the time of
 /// the call, so nobody can move the execution window by finalizing late.
 public(package) fun finalize<P: store>(self: &mut Proposal<P>, clock: &Clock) {
+    self.check_minted_floor();
     assert!(self.status.is_active(), ENotActive);
     let (_, min_quorum, _) = self.epoch_snapshot_or_abort();
     let deadline = self.voting_deadline_ms();
@@ -967,6 +977,7 @@ public(package) fun execute_eligible<P: store>(
     ctx: &TxContext,
 ): (P, ExecutionRequest<P>) {
     self.check_proposal_version();
+    self.check_minted_floor();
     assert!(!execution_paused, EExecutionPaused);
     assert!(self.status.is_passed(), ENotPassed);
 
@@ -1390,6 +1401,9 @@ public fun ticket_min_version<P>(ticket: &ExecutionTicket<P>): u64 { ticket.requ
 /// The oldest framework version allowed to act on this proposal.
 public fun proposal_min_version<P: store>(self: &Proposal<P>): u64 { self.min_version }
 
+/// The floor this proposal was created with. Never raised (see `minted_floor`).
+public fun proposal_minted_floor<P: store>(self: &Proposal<P>): u64 { self.minted_floor }
+
 /// Raise this proposal's floor to the running release's `MIN_SUPPORTED`.
 /// Anyone may call it; it never lowers the floor.
 public fun enforce_proposal_version<P: store>(self: &mut Proposal<P>) {
@@ -1409,6 +1423,16 @@ public(package) fun check_ticket_version<P>(ticket: &ExecutionTicket<P>) {
 /// Abort `version::EVersionRetired` if this release is retired for the proposal.
 public(package) fun check_proposal_version<P: store>(self: &Proposal<P>) {
     version::assert_supported(self.min_version)
+}
+
+/// Abort `version::EMintedByRetiredVersion` if a retired release created this
+/// proposal. Run by the paths that move a proposal toward execution (vote,
+/// staked vote, finalize, execute), so a Passed proposal from a retired release
+/// can't be turned into a current-stamped ticket. Expiry, receipt reclaim and
+/// `enforce_proposal_version` skip it: they only clean up or raise, and must
+/// not abort on a stale proposal.
+public(package) fun check_minted_floor<P: store>(self: &Proposal<P>) {
+    version::assert_stamp_supported(self.minted_floor)
 }
 
 /// `check_proposal_version`, then raise its floor to `MIN_SUPPORTED`.
@@ -1447,6 +1471,13 @@ public fun ticket_with_min_version_for_testing<P>(
         payload,
         closeout,
     }
+}
+
+#[test_only]
+/// Set the creation floor, e.g. `version::stale_stamp_for_testing()` to stand
+/// in for a proposal a retired release created.
+public fun set_proposal_minted_floor_for_testing<P: store>(self: &mut Proposal<P>, floor: u64) {
+    self.minted_floor = floor;
 }
 
 #[test_only]

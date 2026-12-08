@@ -10,9 +10,12 @@ Every published version of a Sui package stays callable forever, and an object m
 | `min_version: u64` | `OU`, `CapabilityVault`, `TreasuryVault`, `Charter`, `EmergencyFreeze`, `Proposal`, `CompositeFrame`, `EncryptedEntry` | The oldest version allowed to act on the object. Starts at `MIN_SUPPORTED`, or the parent's floor for a SubOU, a SpawnOU successor and an OU's companions. |
 | Stamp | `ExecutionRequest`, `CapLoan`, `Pipeline` (and `ExecutionTicket`, `AssetTransfer` through the request they wrap) | The highest floor among the objects that minted it, raised to the minting release's `MIN_SUPPORTED`. Every consumer checks it both ways (`version::assert_stamp_supported`). |
 | Check | Every public function that changes state (110 at this writing), `encrypted_entry::seal_approve`, and the `enforce` functions | `VERSION >= min_version`, else `version::EVersionRetired`. `&mut` paths also raise the floor to `MIN_SUPPORTED`. A hot-potato stamp below `MIN_SUPPORTED` aborts with `version::EMintedByRetiredVersion`. |
+| `minted_floor: u64` | `Proposal` | The floor the proposal was created with. Never raised. Voting, `finalize` and execution check it both ways like a stamp, so a proposal below `MIN_SUPPORTED` aborts with `version::EMintedByRetiredVersion`. |
 | `enforce_version` / `enforce_proposal_version` | each object module | Permissionless. Raises the floor to `MIN_SUPPORTED`, never lowers it, and emits `version::VersionFloorRaised` when it moves. |
 
 Why stamps are checked both ways: an object's floor only rises when something touches it, so right after a security upgrade an OU can still sit at the old floor while its treasury has already been raised (anyone can call `deposit`). Without the lower bound, retired code could mint a ticket from the unswept OU, and current code would accept it and spend it against the raised treasury. Only a retired release can mint a stamp below the current `MIN_SUPPORTED`, so current code refuses it.
+
+A `Proposal` carries the same risk one step earlier. Its votes and tally are counted by whichever release votes on it, so a proposal a retired release created and passed on an unswept OU holds a decision made by retired code. Its `min_version` is raised like any floor, and execution mints a request stamped at the current floor, so without a second check current code would turn it into a fully valid ticket. `minted_floor` is that check: set at creation, never raised, and required to be at least `MIN_SUPPORTED` by `vote` (board and staked), `finalize` and `ticket_from_vote*`. `enforce_proposal_version`, `reclaim_receipt` and `delete_expired_proposal` skip it, so a sweep never aborts on such a proposal and it can always be deleted once it expires. Sealed composite frames need no check of their own: a frame only runs through a ticket minted from its composite proposal.
 
 An unsealed `CompositeFrame` is an owned object, so the sweep can't reach it. Its floor is never raised while it is unsealed. `add_step*`, `submit_composite` and `enforce_version` refuse a frame below `MIN_SUPPORTED` (`EMintedByRetiredVersion`), so a frame whose steps a retired `add_step` checked has to be rebuilt. Sealed frames are shared and are raised like any other object.
 
@@ -44,6 +47,8 @@ Root OUs (`ou::create`, `org::create_configured`, `org::create_org_configured`, 
 6. Point the SDK and apps at the new package ID, and map `version::EVersionRetired` to "update the app".
 
 Sweep OUs, proposals and companions together. Until an OU is swept, retired code can still mint requests from it, though current code refuses them and retired code can't use them on objects that are already swept.
+
+Every proposal open at the security upgrade was created below the new `MIN_SUPPORTED`, so it can no longer be voted on or executed. Its proposer resubmits it through the new package, and the old one is deleted with `delete_expired_proposal` once it expires. Tell OU members before the upgrade, so nobody is surprised by a passed proposal that won't execute.
 
 Until an object is swept, retired code can still act on it. Any object used in the meantime moves forward on its own, because gated `&mut` paths raise the floor. Dependents linked below the new floor abort on swept objects until they relink, which is why they upgrade straight after the framework.
 
