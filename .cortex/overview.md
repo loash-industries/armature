@@ -64,6 +64,10 @@ Borrow permissions combine a type-based scope with an optional per-capability ID
 
 The framework supports OU-lifecycle proposal types executed by handlers in `lifecycle_ops`. Alongside `CreateSubOU`, the `CreateConfiguredSubOU` type (payload in `ou`) lets a parent OU vote a SubOU into existence with its proposal types pre-enabled and configured via `ProposalTypeInit` overrides. It is a framework type with fixed `VAULT_STORE|VAULT_EXTRACT` bits (80% floor), is blocked inside SubOUs, is not default-enabled or re-enabled by SpinOutSubOU, and is refused as a composite step (`EGrantInComposite`) because its overrides are grants.
 
+## Proposal Types
+
+`armature_proposals` implements vote-gated proposal types executed by OU boards. `adopt_upgrade_cap` (executor `upgrade_ops::execute_adopt_upgrade_cap`) places a package's UpgradeCap into an OU's CapabilityVault (`VAULT_STORE`); the executor passes the cap by value and execution aborts with `ECapIdMismatch`/`EPackageMismatch` unless it is exactly the voted cap of the voted package, emitting `UpgradeCapAdopted`. This is the only production path for storing an UpgradeCap and makes `ProposeUpgrade` (whose executor also aborts with `EPackageMismatch` if the loaned cap does not upgrade `payload.package_id`) usable outside tests. Intended flow: a release sub-OU holds packages' UpgradeCaps with signer-api's address on its board; CI proposes, humans approve.
+
 ## Recent Changes
 
 - **2026-12-05 — staked governance**: new immutable `armature_staking` package and `armature::staked_voting`; `GovernanceConfig` and the proposal snapshot become enums; `SetStakedParams`; staked floors. Fresh framework publish required. See `changelog.md` and `docs/staked-governance.md`.

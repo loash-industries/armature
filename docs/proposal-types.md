@@ -215,8 +215,13 @@ Rate-limited withdrawal from the treasury. Uses `SmallPaymentState` (a dynamic f
 
 ## Upgrade
 
+### `AdoptUpgradeCap`
+Take custody of a package's `UpgradeCap`, so the OU governs that package's upgrades through `ProposeUpgrade`. The payload names `cap_id` and `package_id` (the package's current ID, `package::upgrade_package`), so voters approve one specific package. The executor passes the cap by value in the execution PTB, so they must own it; the handler aborts unless it is the voted cap (`upgrade_ops::ECapIdMismatch`) of the voted package (`upgrade_ops::EPackageMismatch`). Vote-gated, like `AdoptCurrency`. Emits `UpgradeCapAdopted`.
+
+**Bits:** `type_permissions::adopt_upgrade_cap()` = `VAULT_STORE`. **Floor:** none.
+
 ### `ProposeUpgrade`
-Authorize a package upgrade using a stored `UpgradeCap`. Step 1 of a two-step PTB flow: loans the `UpgradeCap` from the vault, calls `package::authorize_upgrade`, and returns the `UpgradeTicket` plus a `PendingUpgrade` hot potato holding the cap. The caller must follow with `commit_upgrade(vault, pending, receipt)` in the same PTB after the `Upgrade` command. The cap never reaches the caller.
+Authorize a package upgrade using a stored `UpgradeCap`. Step 1 of a two-step PTB flow: loans the `UpgradeCap` from the vault, calls `package::authorize_upgrade`, and returns the `UpgradeTicket` plus a `PendingUpgrade` hot potato holding the cap. The caller must follow with `commit_upgrade(vault, pending, receipt)` in the same PTB after the `Upgrade` command. The cap never reaches the caller. `package_id` must be the package's current ID: the handler aborts with `upgrade_ops::EPackageMismatch` unless the loaned cap upgrades it, so the package voters saw is the one upgraded. Each upgrade moves the cap to the new ID, so the next proposal names that.
 
 **Bits:** `type_permissions::propose_upgrade()` = `VAULT_BORROW`, scoped to `UpgradeCap` (`type_permissions::propose_upgrade_scope()`). **Floor:** 80%.
 

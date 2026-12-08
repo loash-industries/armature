@@ -42,8 +42,8 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `create_configured_subou_tests` | 2 |
 | | `treasury_ops_tests` | 9 |
 | | `tribe_setup_tests` | 4 |
-| | `upgrade_ops_tests` | 2 |
-| | **proposals total** | **123** |
+| | `upgrade_ops_tests` | 7 |
+| | **proposals total** | **128** |
 | `armature_world_bridge` | `autojoin_e2e_tests` | 8 |
 | | `tribe_allowlist_tests` | 12 |
 | | **world bridge total** | **20** |
@@ -181,7 +181,7 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 
 ## Proposal Type Coverage
 
-40 payload types across four packages (39 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
+41 payload types across four packages (40 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
 
 | # | Type | Package | Happy path | Abort | Suites |
 |---|------|---------|-----------|-------|--------|
@@ -221,10 +221,11 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 | 34 | `UnpauseSubOUExecution` | proposals | `pause_and_unpause_subou_e2e` | — | subou_ops |
 | 35 | `ControllerBatchAddMembers` | proposals | `controller_batch_add_members_e2e`, `controller_batch_add_members_existing_skipped` | `controller_batch_add_members_empty_aborts`, `controller_batch_add_members_oversize_aborts` | subou_ops |
 | 36 | `ControllerBatchRemoveMembers` | proposals | `controller_batch_remove_members_e2e` | `controller_batch_remove_members_nonmember_aborts`, `controller_batch_remove_members_empty_aborts`, `controller_batch_remove_members_oversize_aborts` | subou_ops |
-| 37 | `ProposeUpgrade` | proposals | `upgrade_e2e` | `upgrade_vault_mismatch_aborts` | upgrade_ops |
-| 38 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
-| 39 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
-| 40 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
+| 37 | `ProposeUpgrade` | proposals | `upgrade_e2e`, `adopt_then_upgrade_e2e` | `upgrade_vault_mismatch_aborts`, `propose_upgrade_wrong_package_aborts`, `propose_upgrade_stale_package_aborts` (`upgrade_ops::EPackageMismatch`) | upgrade_ops |
+| 38 | `AdoptUpgradeCap` | proposals | `adopt_then_upgrade_e2e` | `adopt_wrong_cap_aborts` (`upgrade_ops::ECapIdMismatch`), `adopt_wrong_package_aborts` (`upgrade_ops::EPackageMismatch`) | upgrade_ops |
+| 39 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
+| 40 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
+| 41 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
 
 ## Demo Flow Coverage
 

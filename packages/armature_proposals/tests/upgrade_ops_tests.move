@@ -7,12 +7,13 @@ use armature::emergency::EmergencyFreeze;
 use armature::governance;
 use armature::ou::{Self, OU};
 use armature::proposal::{Self, Proposal};
+use armature_proposals::adopt_upgrade_cap::{Self, AdoptUpgradeCap};
 use armature_proposals::propose_upgrade::{Self, ProposeUpgrade};
 use armature_proposals::type_permissions;
 use armature_proposals::upgrade_ops;
 use std::string;
 use sui::clock;
-use sui::package;
+use sui::package::{Self, UpgradeCap};
 use sui::test_scenario;
 
 const CREATOR: address = @0xA;
@@ -60,7 +61,160 @@ fun store_upgrade_cap(scenario: &mut test_scenario::Scenario, package_id: ID): I
     cap_id
 }
 
+fun enable_adopt_type(scenario: &mut test_scenario::Scenario) {
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let config = proposal::new_config(5_000, 5_000, 0, 604_800_000, 0, 0);
+        ou.test_enable_type<AdoptUpgradeCap>(
+            b"AdoptUpgradeCap".to_ascii_string(),
+            config.with_permissions(type_permissions::adopt_upgrade_cap()),
+        );
+        test_scenario::return_shared(ou);
+    };
+}
+
+/// Vote `payload` through (single-member board) and execute it with `cap`.
+fun adopt(scenario: &mut test_scenario::Scenario, cap: UpgradeCap, payload: AdoptUpgradeCap) {
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let mut vault = scenario.take_shared<CapabilityVault>();
+    let freeze = scenario.take_shared<EmergencyFreeze>();
+    let clock = clock::create_for_testing(scenario.ctx());
+    let ticket = board_voting::submit_vote_execute(
+        &mut ou,
+        option::none(),
+        payload,
+        &freeze,
+        &clock,
+        scenario.ctx(),
+    );
+    upgrade_ops::execute_adopt_upgrade_cap(&mut vault, cap, ticket);
+    clock.destroy_for_testing();
+    test_scenario::return_shared(freeze);
+    test_scenario::return_shared(vault);
+    test_scenario::return_shared(ou);
+}
+
+/// Vote a `ProposeUpgrade` through and run the full upgrade PTB. Returns the
+/// package's new ID.
+fun upgrade(scenario: &mut test_scenario::Scenario, payload: ProposeUpgrade): ID {
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let mut vault = scenario.take_shared<CapabilityVault>();
+    let freeze = scenario.take_shared<EmergencyFreeze>();
+    let clock = clock::create_for_testing(scenario.ctx());
+    let ticket = board_voting::submit_vote_execute(
+        &mut ou,
+        option::none(),
+        payload,
+        &freeze,
+        &clock,
+        scenario.ctx(),
+    );
+    let (upgrade_ticket, pending) = upgrade_ops::execute_propose_upgrade(&mut vault, ticket);
+    let receipt = package::test_upgrade(upgrade_ticket);
+    let new_package_id = receipt.receipt_package();
+    upgrade_ops::commit_upgrade(&mut vault, pending, receipt);
+    clock.destroy_for_testing();
+    test_scenario::return_shared(freeze);
+    test_scenario::return_shared(vault);
+    test_scenario::return_shared(ou);
+    new_package_id
+}
+
 // === Tests ===
+
+#[test]
+/// E2E with no test-only storage: adopt the cap by vote, then upgrade twice,
+/// naming the package's new ID the second time.
+fun adopt_then_upgrade_e2e() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_ou(&mut scenario);
+    enable_adopt_type(&mut scenario);
+    enable_upgrade_type(&mut scenario);
+
+    let package_id = object::id_from_address(@0xABC1);
+    let cap = package::test_publish(package_id, scenario.ctx());
+    let cap_id = object::id(&cap);
+    adopt(&mut scenario, cap, adopt_upgrade_cap::new(cap_id, package_id));
+
+    scenario.next_tx(CREATOR);
+    {
+        let vault = scenario.take_shared<CapabilityVault>();
+        assert!(vault.contains(cap_id));
+        assert!(vault.ids_for_type<UpgradeCap>() == vector[cap_id]);
+        test_scenario::return_shared(vault);
+    };
+
+    let v2 = upgrade(&mut scenario, propose_upgrade::new(cap_id, package_id, b"digest", 0));
+    assert!(v2 != package_id);
+
+    // The cap now upgrades v2, so the next proposal names v2.
+    let v3 = upgrade(&mut scenario, propose_upgrade::new(cap_id, v2, b"digest", 0));
+    assert!(v3 != v2);
+
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = upgrade_ops::ECapIdMismatch)]
+/// The executor passes a different cap than the one voted on.
+fun adopt_wrong_cap_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_ou(&mut scenario);
+    enable_adopt_type(&mut scenario);
+
+    let package_id = object::id_from_address(@0xABC1);
+    let voted = package::test_publish(package_id, scenario.ctx());
+    let other = package::test_publish(package_id, scenario.ctx());
+    adopt(&mut scenario, other, adopt_upgrade_cap::new(object::id(&voted), package_id));
+
+    transfer::public_transfer(voted, CREATOR);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = upgrade_ops::EPackageMismatch)]
+/// The voted cap ID is right but the payload names another package.
+fun adopt_wrong_package_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_ou(&mut scenario);
+    enable_adopt_type(&mut scenario);
+
+    let cap = package::test_publish(object::id_from_address(@0xABC1), scenario.ctx());
+    let cap_id = object::id(&cap);
+    adopt(&mut scenario, cap, adopt_upgrade_cap::new(cap_id, object::id_from_address(@0xBAD)));
+
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = upgrade_ops::EPackageMismatch)]
+/// A ProposeUpgrade naming a package the cap does not upgrade aborts before
+/// any upgrade is authorized.
+fun propose_upgrade_wrong_package_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_ou(&mut scenario);
+    enable_upgrade_type(&mut scenario);
+
+    let cap_id = store_upgrade_cap(&mut scenario, object::id_from_address(@0xABC1));
+    upgrade(&mut scenario, propose_upgrade::new(cap_id, object::id_from_address(@0xBAD), b"d", 0));
+
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = upgrade_ops::EPackageMismatch)]
+/// After an upgrade, a proposal still naming the old package ID aborts.
+fun propose_upgrade_stale_package_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_ou(&mut scenario);
+    enable_upgrade_type(&mut scenario);
+
+    let package_id = object::id_from_address(@0xABC1);
+    let cap_id = store_upgrade_cap(&mut scenario, package_id);
+    upgrade(&mut scenario, propose_upgrade::new(cap_id, package_id, b"digest", 0));
+    upgrade(&mut scenario, propose_upgrade::new(cap_id, package_id, b"digest", 0));
+
+    scenario.end();
+}
 
 #[test]
 /// E2E: Store UpgradeCap → submit ProposeUpgrade → vote → execute → commit.
