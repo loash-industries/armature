@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08 — tighten AdoptUpgradeCap doc comment to vote-only
+
+- Updated the doc comment on `AdoptUpgradeCap` in `packages/armature_proposals/sources/upgrade/adopt_upgrade_cap.move` to state why the capability is vote-only: an OU may list it as a bypass type, but `ticket_from_cap` requires `Permit<AdoptUpgradeCap>`, which is package-only in `armature_proposals`, and nothing there mints a bypass ticket for it. Replaces the looser "vote-gated like AdoptCurrency" wording; comment-only, no code change.
+
 ## 2026-12-08 — add AdoptUpgradeCap proposal to store package UpgradeCaps in a CapabilityVault
 
 - Added `armature_proposals::adopt_upgrade_cap` with executor `upgrade_ops::execute_adopt_upgrade_cap`: a vote-gated proposal that puts a package's UpgradeCap into an OU's CapabilityVault (`VAULT_STORE`). The executor passes the cap by value and the handler aborts with `ECapIdMismatch` unless it is the voted cap, or `EPackageMismatch` unless it belongs to the voted package; execution emits `UpgradeCapAdopted`. This gives the first production path for storing an UpgradeCap, making `ProposeUpgrade` usable (e.g. a release sub-OU holding caps with signer-api's address on its board). Also hardened `propose_upgrade`: `execute_propose_upgrade` now aborts with `EPackageMismatch` unless the loaned cap upgrades `payload.package_id`. Added tests in `tests/upgrade_ops_tests.move` and `tests/type_permission_tests.move`, and updated `docs/` and `specs/` tables.

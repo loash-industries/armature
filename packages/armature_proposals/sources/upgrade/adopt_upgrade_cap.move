@@ -10,8 +10,10 @@ use std::internal::{Self, Permit};
 /// approve one specific package; the handler aborts if the cap passed in is
 /// any other. The adopted cap's ID is what a later `ProposeUpgrade` names.
 ///
-/// Vote-gated like `AdoptCurrency`: a vote-only entry keeps arbitrary caps out
-/// of the vault.
+/// Vote-only, like `AdoptCurrency`. An OU can list it as a bypass type, but
+/// `external_execution::ticket_from_cap` needs `Permit<AdoptUpgradeCap>`, which
+/// is package-only here, and nothing in this package mints a bypass ticket
+/// for it.
 public struct AdoptUpgradeCap has drop, store {
     cap_id: ID,
     package_id: ID,
