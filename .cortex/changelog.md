@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-08 — borrow-ID review follow-up: SpinOutSubOU attribution, test count, override docs
+
+- Rewrote the 2026-12-05 SpinOutSubOU changelog entry: the `ESubOUMismatch` / `EFreezeCapMismatch` binding checks reached `cycle-8` through a separate port, so the entry now credits the borrow-ID change only with its pinned SpinOutSubOU tests and docs. Corrected the borrow-ID entry's test count to `armature_framework` 757/757.
+- Documented in `docs/proposal-types.md` and `internal_workings.md` §9.1a that `apply_type_overrides`, for a type already enabled, keeps the slot's borrow IDs (like its bits and scope) and ignores the override's, while an override that adds a type stores its IDs as given. No code change.
+
 ## 2026-12-08 — close PR #184 review gaps: composable-cooldown rule, composite propose_threshold check, migration-locked TransferAssets
 
 - Extended the composable/cooldown conflict (`ou::EComposableCooldownConflict`, 35) to all config writers: `ou::enable_proposal_type` and `ou::update_proposal_config` now refuse a config that is both composable and has a cooldown, covering SpinOutSubOU payload configs and third-party TYPE_ADMIN types as `docs/unify_invocation_impl.md` requires.
@@ -30,11 +35,11 @@
 
 - Hardened `composite::add_enable_proposal_type_step` to abort with `EGrantInComposite` when the type being enabled has fixed permission bits or a fixed borrow scope (`ou::framework_permissions` / `ou::framework_borrow_scope`), since `ou::enable_proposal_type` grants those bits regardless of the step's config — previously an empty-config composite could re-enable a disabled SpinOutSubOU or TransferAssets, with SpinOutSubOU coming back without its pinned borrow IDs; such types are now re-enabled only by a standalone EnableProposalType vote.
 - Added `proposal::assert_valid_borrow_ids` and wired it into `update_proposal_config::with_borrow_ids`, so the payload builder now rejects duplicate (`EDuplicateBorrowId`) or oversized (`ETooManyBorrowIds`, >32) borrow-ID lists up front instead of failing in the handler after the vote passed and leaving an unexecutable proposal.
-- Covered both with new tests in `borrow_id_tests.move` and `permissions_tests.move`; all suites green (armature_framework 731/731, armature_proposals 167/167, armature_external_type_tests 18/18, armature_world_bridge 20/20). Docs updated: `internal_workings.md` §9.1a/§9.2, `docs/proposal-types.md`, `specs/03_core_spec.md`, `specs/10_formal_verification.md`, `specs/tests/06_capability_vault.md`.
+- Covered both with new tests in `borrow_id_tests.move` and `permissions_tests.move`; all suites green (armature_framework 757/757, armature_proposals 167/167, armature_external_type_tests 18/18, armature_world_bridge 20/20). Docs updated: `internal_workings.md` §9.1a/§9.2, `docs/proposal-types.md`, `specs/03_core_spec.md`, `specs/10_formal_verification.md`, `specs/tests/06_capability_vault.md`.
 
-## 2026-12-05 — fix(framework): bind SpinOutSubOU's SubOU and FreezeAdminCap to payload.subou_id
+## 2026-12-05 — pinned SpinOutSubOU tests and borrow-ID limits
 
-- Fixed `execute_spin_out_subou` in `packages/armature_framework/sources/handlers/lifecycle_ops.move`: the FreezeAdminCap extracted via VAULT_EXTRACT was not checked against the payload, so a SpinOutSubOU pinned to one SubOUControl could move another SubOU's FreezeAdminCap into the spun-out SubOU, or spin out one SubOU while handing a different, still-controlled SubOU its own cap. The SubOU object and FreezeAdminCap are now tied to `payload.subou_id`, with new lifecycle_ops errors `ESubOUMismatch` (11) and `EFreezeCapMismatch` (12). Added two regression tests in `packages/armature_framework/tests/borrow_id_tests.move` and documented in `docs/proposal-types.md` that borrow IDs gate only borrow/borrow_mut/loan, not VAULT_EXTRACT or borrow_external_cap.
+- Added tests in `packages/armature_framework/tests/borrow_id_tests.move` for a SpinOutSubOU pinned to one of two `SubOUControl`s: it cannot take the other SubOU's FreezeAdminCap (`pinned_spin_out_cannot_take_another_freeze_cap`) and the SubOU object must match the payload (`spin_out_subou_object_must_match_payload`). The handler checks these exercise, `lifecycle_ops::ESubOUMismatch` (11) and `EFreezeCapMismatch` (12), are not part of the borrow-ID change: they reached `cycle-8` through the SpinOutSubOU binding port in the 2026-12-08 security-review entry. Documented in `docs/proposal-types.md` that borrow IDs gate only borrow/borrow_mut/loan, not VAULT_EXTRACT or `borrow_external_cap`, and in `internal_workings.md` §9.1a and `docs/proposal-types.md` that a constructor override keeps an already-enabled type's borrow IDs and ignores the override's.
 
 ## 2026-12-05 — borrow-ID review fixes: grant-free composite steps, ID-set rules, and package-only proposal::Grant
 
