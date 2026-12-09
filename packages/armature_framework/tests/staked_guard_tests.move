@@ -9,6 +9,10 @@
 /// Fixture: `staked_voting_tests::setup_full` (D1 600, D2 300, D3 100 of SUI,
 /// executor EXEC) with this module's `Guarded` type enabled under the config
 /// each test names.
+///
+/// Times are set relative to `t0`, the time of the clock a test creates: from
+/// sui 1.84 a test Clock starts at the scenario's time, which each
+/// transaction advances by 1 ms, not at 0.
 #[test_only]
 module armature::staked_guard_tests;
 
@@ -141,18 +145,21 @@ fun finalize<P: store>(sc: &mut Scenario, ou_id: ID, prop_id: ID, clock: &Clock)
 fun pass<P: store>(sc: &mut Scenario, ou_id: ID, payload: P, clock: &mut Clock): ID {
     let prop_id = submit(sc, ou_id, D1, payload, clock);
     vote_yes<P>(sc, ou_id, prop_id, D1, clock);
-    clock.increment_for_testing(WEEK);
+    let now = clock.timestamp_ms();
+    clock.set_for_testing(now + WEEK);
     finalize<P>(sc, ou_id, prop_id, clock);
     prop_id
 }
 
-/// Two Guarded proposals submitted at time 0, both passed at the deadline.
+/// Two Guarded proposals submitted at the clock's current time, both passed
+/// at the deadline, a week later. Leaves the clock there.
 fun two_passed(sc: &mut Scenario, ou_id: ID, clock: &mut Clock): (ID, ID) {
     let first = submit(sc, ou_id, D1, Guarded {}, clock);
     let second = submit(sc, ou_id, D1, Guarded {}, clock);
     vote_yes<Guarded>(sc, ou_id, first, D1, clock);
     vote_yes<Guarded>(sc, ou_id, second, D1, clock);
-    clock.set_for_testing(WEEK);
+    let now = clock.timestamp_ms();
+    clock.set_for_testing(now + WEEK);
     finalize<Guarded>(sc, ou_id, first, clock);
     finalize<Guarded>(sc, ou_id, second, clock);
     (first, second)
@@ -385,8 +392,9 @@ fun vote_refuses_a_proposal_of_another_ou() {
 fun vote_at_the_deadline_aborts() {
     let (mut sc, ou_id) = setup(base());
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     let prop_id = submit(&mut sc, ou_id, D1, Guarded {}, &clock);
-    clock.set_for_testing(WEEK);
+    clock.set_for_testing(t0 + WEEK);
     vote_yes<Guarded>(&mut sc, ou_id, prop_id, D1, &clock);
     abort 0
 }
@@ -525,8 +533,9 @@ fun execute_refuses_a_controller_paused_ou() {
 fun execute_one_ms_before_the_delay_elapses_aborts() {
     let (mut sc, ou_id) = setup(delayed());
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     let prop_id = pass(&mut sc, ou_id, Guarded {}, &mut clock);
-    clock.set_for_testing(WEEK + DAY - 1);
+    clock.set_for_testing(t0 + WEEK + DAY - 1);
     let _t = execute_as_delegate<Guarded>(&mut sc, ou_id, prop_id, D1, &clock);
     abort 0
 }
@@ -536,8 +545,9 @@ fun execute_one_ms_before_the_delay_elapses_aborts() {
 fun execute_when_the_window_closes_aborts() {
     let (mut sc, ou_id) = setup(delayed());
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     let prop_id = pass(&mut sc, ou_id, Guarded {}, &mut clock);
-    clock.set_for_testing(WEEK + DAY + WEEK);
+    clock.set_for_testing(t0 + WEEK + DAY + WEEK);
     let _t = execute_as_delegate<Guarded>(&mut sc, ou_id, prop_id, D1, &clock);
     abort 0
 }
@@ -549,14 +559,15 @@ fun execute_when_the_window_closes_aborts() {
 fun execution_delay_runs_from_the_deadline_not_from_finalize() {
     let (mut sc, ou_id) = setup(delayed());
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     let prop_id = submit(&mut sc, ou_id, D1, Guarded {}, &clock);
     vote_yes<Guarded>(&mut sc, ou_id, prop_id, D1, &clock);
-    clock.set_for_testing(WEEK + DAY);
+    clock.set_for_testing(t0 + WEEK + DAY);
     finalize<Guarded>(&mut sc, ou_id, prop_id, &clock);
     execute_as_delegate<Guarded>(&mut sc, ou_id, prop_id, D1, &clock).discharge(
         internal::permit<Guarded>(),
     );
-    assert!(last_executed(&mut sc, ou_id) == option::some(WEEK + DAY));
+    assert!(last_executed(&mut sc, ou_id) == option::some(t0 + WEEK + DAY));
     clock.destroy_for_testing();
     sc.end();
 }
@@ -567,11 +578,12 @@ fun execution_delay_runs_from_the_deadline_not_from_finalize() {
 fun second_execution_one_ms_inside_the_cooldown_aborts() {
     let (mut sc, ou_id) = setup(with_cooldown());
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     let (first, second) = two_passed(&mut sc, ou_id, &mut clock);
     execute_as_executor<Guarded>(&mut sc, ou_id, first, &clock).discharge(
         internal::permit<Guarded>(),
     );
-    clock.set_for_testing(WEEK + DAY - 1);
+    clock.set_for_testing(t0 + WEEK + DAY - 1);
     let _t = execute_as_executor<Guarded>(&mut sc, ou_id, second, &clock);
     abort 0
 }
@@ -580,16 +592,17 @@ fun second_execution_one_ms_inside_the_cooldown_aborts() {
 fun second_execution_once_the_cooldown_has_elapsed_succeeds() {
     let (mut sc, ou_id) = setup(with_cooldown());
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     let (first, second) = two_passed(&mut sc, ou_id, &mut clock);
     execute_as_executor<Guarded>(&mut sc, ou_id, first, &clock).discharge(
         internal::permit<Guarded>(),
     );
-    assert!(last_executed(&mut sc, ou_id) == option::some(WEEK));
-    clock.set_for_testing(WEEK + DAY);
+    assert!(last_executed(&mut sc, ou_id) == option::some(t0 + WEEK));
+    clock.set_for_testing(t0 + WEEK + DAY);
     execute_as_delegate<Guarded>(&mut sc, ou_id, second, D1, &clock).discharge(
         internal::permit<Guarded>(),
     );
-    assert!(last_executed(&mut sc, ou_id) == option::some(WEEK + DAY));
+    assert!(last_executed(&mut sc, ou_id) == option::some(t0 + WEEK + DAY));
     clock.destroy_for_testing();
     sc.end();
 }
@@ -685,7 +698,8 @@ fun staked_ou_migrates_from_spawn_to_transfer_assets() {
         FREEZE_ADMIN,
     );
     let spawn_id = pass(&mut sc, ou_id, spawn, &mut clock);
-    clock.increment_for_testing(2 * DAY);
+    let now = clock.timestamp_ms();
+    clock.set_for_testing(now + 2 * DAY);
     sc.next_tx(D1);
     let successor;
     {
@@ -733,7 +747,8 @@ fun staked_ou_migrates_from_spawn_to_transfer_assets() {
         vector[],
     );
     let transfer_id = pass(&mut sc, ou_id, transfer, &mut clock);
-    clock.increment_for_testing(DAY);
+    let now = clock.timestamp_ms();
+    clock.set_for_testing(now + DAY);
     let ticket = execute_as_delegate<TransferAssets>(&mut sc, ou_id, transfer_id, D1, &clock);
     {
         let mut from = sc.take_shared_by_id<TreasuryVault>(origin_treasury);

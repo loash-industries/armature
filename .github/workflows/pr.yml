@@ -46,13 +46,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Homebrew
-        run: |
-          /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-          echo "/home/linuxbrew/.linuxbrew/bin" >> $GITHUB_PATH
-
+      # Pinned: an unpinned install picks up new framework behaviour unannounced
+      # (sui 1.84 changed how the test Clock starts). Bump it on purpose, with
+      # the local dev version.
       - name: Install Sui CLI
-        run: /home/linuxbrew/.linuxbrew/bin/brew install sui
+        env:
+          SUI_VERSION: testnet-v1.73.1
+        run: |
+          mkdir -p "$RUNNER_TEMP/sui-bin"
+          curl -fsSL "https://github.com/MystenLabs/sui/releases/download/${SUI_VERSION}/sui-${SUI_VERSION}-ubuntu-x86_64.tgz" \
+            | tar -xz -C "$RUNNER_TEMP/sui-bin" ./sui
+          echo "$RUNNER_TEMP/sui-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/sui-bin/sui" --version
 
       - name: Setup Node.js (for prettier-move)
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -94,6 +99,8 @@ jobs:
             fi
           done
 
+      # -i bounds the instructions of any one test. armature_staking's
+      # pruning_keeps_history_bounded_and_reads_exact needs more than 100M.
       - name: Test Move packages
         env:
           SUI_SKIP_SHARED_OBJECTS_VERSION_CHECK: 1
@@ -101,7 +108,7 @@ jobs:
           for dir in packages/*; do
             if [ -d "$dir" ] && [ -f "$dir/Move.toml" ]; then
               echo "Testing $dir"
-              sui move test --path "$dir" -i 100000000 --force
+              sui move test --path "$dir" -i 1000000000 --force
             fi
           done
 

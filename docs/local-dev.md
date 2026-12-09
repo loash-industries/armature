@@ -86,6 +86,8 @@ The `sui-tools` image tag must match the Sui framework revision pinned in the wo
 
 If world-contracts updates their Move.lock to a newer Sui framework, bump the image tag in `docker-compose.dev.yml` and `docker/Dockerfile.sui-deploy` accordingly.
 
+CI builds and tests the Move packages with a pinned Sui CLI, `SUI_VERSION` in `.github/workflows/pr.yml` (currently `testnet-v1.73.1`). Bump it on purpose and run `sui move test` on the new version first: sui 1.84 changed the test Clock to start at the scenario's time, not 0, which broke tests that assumed a clock at 0.
+
 ## Development Workflow
 
 - **Move contracts** — Edit files under `packages/`. Run `make dev-reset` to redeploy after changes.
