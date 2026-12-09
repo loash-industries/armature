@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — correct SubOUControl spec section per AdoptCap security review
+
+- Corrected `specs/03_core_spec.md` (§1.6, SubOUControl): documented that TransferAssets is one of the ways a SubOU's control moves, and that unlike AdoptCap's `ESelfControl` check it does not refuse moving an OU's own control into its vault, so an OU can receive its own control and, if it then pauses itself, can never be unpaused. Also noted that `AssetsTransferInitiated` carries counts rather than cap IDs, so indexers cannot track which control a transfer moves. Documentation-only change from the AdoptCap security review; no code change.
+
 ## 2026-12-09 — add AdoptCap proposal type (vault custody of arbitrary key+store objects)
 
 - Added a new `vault/` module set in `armature_proposals` (`adopt_cap.move`, `vault_ops.move`) with the AdoptCap proposal type: a vote takes custody of any key+store object at an address, with `execute_adopt_cap<T>` aborting on cap-ID (`ECapIdMismatch`) or type (`ETypeMismatch`) mismatch. `TreasuryCap<T>` and `UpgradeCap` are refused at construction (`EHasOwnAdoptType`), preserving AdoptCurrency/AdoptUpgradeCap; `SubOUControl` must go through `execute_adopt_subou_control`, which validates the control belongs to and is registered for the named SubOU and is not the adopting OU's own control (`EControlMismatch`/`ENotRegisteredControl`/`ESelfControl`). Emits `CapAdopted` and `SubOUControlAdopted` events for indexers; `type_permissions::adopt_cap()` grants `VAULT_STORE`. Opt-in type, no framework change; adopting an ancestor's control is not detected on-chain (documented). Covered by 15 new `vault_ops_tests` plus type-permission tests (proposals suite 193/193); docs and specs updated (proposal-types, package-boundaries, tribe configuration, 03 core spec §5.9, integration flows, coverage summary, internal_workings).
