@@ -1,6 +1,7 @@
-/// Handlers for a regulated coin's `DenyCapV2<T>` held in an OU's vault:
-/// custody (`AdoptDenyCap`, `ReturnDenyCap`), the deny list (`DenyAddresses`,
-/// `UndenyAddresses`) and the global pause (`PauseCoin`, `UnpauseCoin`).
+/// Handlers for a regulated coin's `DenyCapV2<T>` held in an OU's vault: the
+/// deny list (`DenyAddresses`, `UndenyAddresses`) and the global pause
+/// (`PauseCoin`, `UnpauseCoin`). The cap enters the vault through the generic
+/// `AdoptCap` and leaves it through a type holding `VAULT_EXTRACT`.
 ///
 /// The deny list itself is Sui's shared `DenyList` (`0x403`); every handler
 /// that changes it takes it by `&mut` and borrows the cap from the vault for
@@ -9,10 +10,8 @@ module armature_proposals::deny_list_ops;
 
 use armature::capability_vault::CapabilityVault;
 use armature::proposal::{ExecutionRequest, ExecutionTicket};
-use armature_proposals::adopt_deny_cap::{Self, AdoptDenyCap};
 use armature_proposals::coin_pause::{Self, PauseCoin, UnpauseCoin};
 use armature_proposals::deny_addresses::{Self, DenyAddresses, UndenyAddresses};
-use armature_proposals::return_deny_cap::{Self, ReturnDenyCap};
 use std::ascii::String;
 use std::type_name;
 use sui::coin::{Self, DenyCapV2};
@@ -28,12 +27,6 @@ const ECapNotInVault: u64 = 1;
 const ECapTypeMismatch: u64 = 2;
 
 // === Events ===
-
-public struct DenyCapAdopted has copy, drop {
-    ou_id: ID,
-    coin_type: String,
-    deny_cap_id: ID,
-}
 
 public struct AddressesDenied has copy, drop {
     ou_id: ID,
@@ -57,31 +50,7 @@ public struct CoinUnpaused has copy, drop {
     coin_type: String,
 }
 
-public struct DenyCapReturned has copy, drop {
-    ou_id: ID,
-    coin_type: String,
-    deny_cap_id: ID,
-    recipient: address,
-}
-
 // === Handlers ===
-
-/// Execute an AdoptDenyCap proposal: store `cap` in the capability vault.
-/// The executor passes the cap by value, so they must own it.
-public fun execute_adopt_deny_cap<T>(
-    vault: &mut CapabilityVault,
-    cap: DenyCapV2<T>,
-    ticket: ExecutionTicket<AdoptDenyCap<T>>,
-) {
-    assert!(vault.ou_id() == ticket.ticket_ou_id(), EVaultOUMismatch);
-
-    let deny_cap_id = object::id(&cap);
-    vault.store_cap(cap, ticket.ticket_request(adopt_deny_cap::permit<T>()));
-
-    event::emit(DenyCapAdopted { ou_id: vault.ou_id(), coin_type: coin_type<T>(), deny_cap_id });
-
-    ticket.discharge(adopt_deny_cap::permit<T>());
-}
 
 /// Execute a DenyAddresses proposal: add each address to coin `T`'s deny list.
 public fun execute_deny_addresses<T>(
@@ -163,36 +132,6 @@ public fun execute_unpause_coin<T>(
     event::emit(CoinUnpaused { ou_id: vault.ou_id(), coin_type: coin_type<T>() });
 
     ticket.discharge(coin_pause::unpause_permit<T>());
-}
-
-/// Execute a ReturnDenyCap proposal: send the cap out of the vault to the
-/// payload's recipient.
-public fun execute_return_deny_cap<T>(
-    vault: &mut CapabilityVault,
-    ticket: ExecutionTicket<ReturnDenyCap<T>>,
-) {
-    assert!(vault.ou_id() == ticket.ticket_ou_id(), EVaultOUMismatch);
-
-    let payload = ticket.ticket_payload();
-    let deny_cap_id = payload.deny_cap_id();
-    let recipient = payload.recipient();
-    assert_cap_in_vault<T>(vault, deny_cap_id);
-
-    let cap: DenyCapV2<T> = vault.extract_cap(
-        deny_cap_id,
-        ticket.ticket_request(return_deny_cap::permit<T>()),
-    );
-
-    event::emit(DenyCapReturned {
-        ou_id: vault.ou_id(),
-        coin_type: coin_type<T>(),
-        deny_cap_id,
-        recipient,
-    });
-
-    transfer::public_transfer(cap, recipient);
-
-    ticket.discharge(return_deny_cap::permit<T>());
 }
 
 // === Private Functions ===

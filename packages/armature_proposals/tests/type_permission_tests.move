@@ -24,7 +24,6 @@ use armature::treasury_vault::TreasuryVault;
 use armature::tribe;
 use armature_proposals::adopt_cap::{Self, AdoptCap};
 use armature_proposals::adopt_currency::{Self, AdoptCurrency};
-use armature_proposals::adopt_deny_cap::{Self, AdoptDenyCap};
 use armature_proposals::adopt_upgrade_cap::{Self, AdoptUpgradeCap};
 use armature_proposals::burn_coin::{Self, BurnCoin};
 use armature_proposals::coin_pause::{Self, PauseCoin, UnpauseCoin};
@@ -41,7 +40,6 @@ use armature_proposals::propose_upgrade::{Self, ProposeUpgrade};
 use armature_proposals::reclaim_cap_from_subou::{Self, ReclaimCapFromSubOU};
 use armature_proposals::regulated_coin_for_testing::{Self, REGULATED_COIN_FOR_TESTING as REG};
 use armature_proposals::return_currency_cap::{Self, ReturnCurrencyCap};
-use armature_proposals::return_deny_cap::{Self, ReturnDenyCap};
 use armature_proposals::send_coin::{Self, SendCoin};
 use armature_proposals::send_coin_to_ou::{Self, SendCoinToOU};
 use armature_proposals::send_small_payment::{Self, SendSmallPayment};
@@ -446,29 +444,6 @@ macro fun with_deny_list($f: |&mut DenyList, &mut TxContext|, $ctx: &mut TxConte
 
 fun reg_scope(): vector<TypeName> { type_permissions::deny_cap_scope<REG>() }
 
-macro fun adopt_deny_cap($bits: u64) {
-    run!<AdoptDenyCap<REG>>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
-        let cap = regulated_coin_for_testing::deny_cap(true, ctx);
-        let cap_id = object::id(&cap);
-        let ticket = board_voting::submit_vote_execute(
-            ou,
-            option::none(),
-            adopt_deny_cap::new<REG>(),
-            freeze,
-            clock,
-            ctx,
-        );
-        deny_list_ops::execute_adopt_deny_cap<REG>(vault, cap, ticket);
-        assert!(vault.contains(cap_id));
-    });
-}
-
-#[test]
-fun adopt_deny_cap_grant() { adopt_deny_cap!(type_permissions::adopt_deny_cap()) }
-
-#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
-fun adopt_deny_cap_needs_vault_store() { adopt_deny_cap!(0) }
-
 macro fun deny_addresses($bits: u64, $scope: vector<TypeName>) {
     run!<DenyAddresses<REG>>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {
         let cap = regulated_coin_for_testing::deny_cap(true, ctx);
@@ -586,30 +561,6 @@ fun unpause_coin_needs_vault_borrow() { unpause_coin!(0, reg_scope()) }
 
 #[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
 fun unpause_coin_needs_scope() { unpause_coin!(type_permissions::deny_list(), vector[]) }
-
-macro fun return_deny_cap($bits: u64) {
-    run!<ReturnDenyCap<REG>>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
-        let cap = regulated_coin_for_testing::deny_cap(true, ctx);
-        let cap_id = object::id(&cap);
-        vault.store_cap_for_testing(cap);
-        let ticket = board_voting::submit_vote_execute(
-            ou,
-            option::none(),
-            return_deny_cap::new<REG>(cap_id, RECIPIENT),
-            freeze,
-            clock,
-            ctx,
-        );
-        deny_list_ops::execute_return_deny_cap<REG>(vault, ticket);
-        assert!(!vault.contains(cap_id));
-    });
-}
-
-#[test]
-fun return_deny_cap_grant() { return_deny_cap!(type_permissions::return_deny_cap()) }
-
-#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
-fun return_deny_cap_needs_vault_extract() { return_deny_cap!(0) }
 
 // === Upgrade ===
 

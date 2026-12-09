@@ -9,14 +9,14 @@ use armature::capability_vault::CapabilityVault;
 use armature::emergency::EmergencyFreeze;
 use armature::governance;
 use armature::ou::{Self, OU};
-use armature::proposal::{Self, Proposal, ProposalConfig};
-use armature_proposals::adopt_deny_cap::{Self, AdoptDenyCap};
+use armature::proposal::{Self, ProposalConfig};
+use armature_proposals::adopt_cap::{Self, AdoptCap};
 use armature_proposals::coin_pause::{Self, PauseCoin};
 use armature_proposals::deny_addresses::{Self, DenyAddresses, UndenyAddresses};
 use armature_proposals::deny_list_ops;
 use armature_proposals::regulated_coin_for_testing::{Self, REGULATED_COIN_FOR_TESTING as REG};
-use armature_proposals::return_deny_cap::{Self, ReturnDenyCap};
 use armature_proposals::type_permissions;
+use armature_proposals::vault_ops;
 use std::string;
 use std::type_name::TypeName;
 use sui::clock::{Self, Clock};
@@ -28,7 +28,6 @@ const CREATOR: address = @0xA;
 const ALICE: address = @0xB;
 const BOB: address = @0xC;
 const CAROL: address = @0xD;
-const NEW_HOLDER: address = @0xE;
 
 /// One-time witness of a second regulated coin.
 public struct DENY_LIST_OPS_TESTS has drop {}
@@ -42,8 +41,8 @@ fun cfg(bits: u64, scope: vector<TypeName>): ProposalConfig {
         .with_borrow_scope(scope)
 }
 
-/// A one-member board OU with every deny-list type enabled at its
-/// `type_permissions` bits and scope. Returns the OU's ID.
+/// A one-member board OU with AdoptCap and the deny-list types enabled at
+/// their `type_permissions` bits and scope. Returns the OU's ID.
 fun setup(sc: &mut Scenario): ID {
     sc.next_tx(CREATOR);
     let ou_id = ou::create(
@@ -55,9 +54,9 @@ fun setup(sc: &mut Scenario): ID {
     sc.next_tx(CREATOR);
     let mut ou = sc.take_shared_by_id<OU>(ou_id);
     let scope = type_permissions::deny_cap_scope<REG>();
-    ou.test_enable_type<AdoptDenyCap<REG>>(
-        b"AdoptDenyCap".to_ascii_string(),
-        cfg(type_permissions::adopt_deny_cap(), vector[]),
+    ou.test_enable_type<AdoptCap>(
+        b"AdoptCap".to_ascii_string(),
+        cfg(type_permissions::adopt_cap(), vector[]),
     );
     ou.test_enable_type<DenyAddresses<REG>>(
         b"DenyAddresses".to_ascii_string(),
@@ -70,10 +69,6 @@ fun setup(sc: &mut Scenario): ID {
     ou.test_enable_type<PauseCoin<REG>>(
         b"PauseCoin".to_ascii_string(),
         cfg(type_permissions::deny_list(), scope),
-    );
-    ou.test_enable_type<ReturnDenyCap<REG>>(
-        b"ReturnDenyCap".to_ascii_string(),
-        cfg(type_permissions::return_deny_cap(), vector[]),
     );
     ts::return_shared(ou);
     ou_id
@@ -126,65 +121,31 @@ fun deny(sc: &mut Scenario, ou_id: ID, dl: &mut DenyList, cap_id: ID, addrs: vec
 // === Custody ===
 
 #[test]
-fun adopt_through_a_vote_then_return() {
+/// The generic AdoptCap takes a deny cap into the vault, registered as
+/// `DenyCapV2<REG>`, and the deny-list handlers then find and use it.
+fun adopt_cap_then_deny() {
     let mut sc = ts::begin(CREATOR);
     let ou_id = setup(&mut sc);
-    let clock = clock::create_for_testing(sc.ctx());
-
     sc.next_tx(CREATOR);
-    {
-        let ou = sc.take_shared_by_id<OU>(ou_id);
-        board_voting::submit_proposal(
-            &ou,
-            option::none(),
-            adopt_deny_cap::new<REG>(),
-            &clock,
-            sc.ctx(),
-        );
-        ts::return_shared(ou);
-    };
-    sc.next_tx(CREATOR);
-    {
-        let mut p = sc.take_shared<Proposal<AdoptDenyCap<REG>>>();
-        let ou = sc.take_shared_by_id<OU>(ou_id);
-        board_voting::vote(&mut p, &ou, true, &clock, sc.ctx());
-        ts::return_shared(ou);
-        ts::return_shared(p);
-    };
+    let cap = regulated_coin_for_testing::deny_cap(false, sc.ctx());
+    let cap_id = object::id(&cap);
     // The executor owns the cap and hands it over with the ticket.
-    let mut cap_id = object::id_from_address(@0x0);
-    sc.next_tx(CREATOR);
-    {
-        let mut ou = sc.take_shared_by_id<OU>(ou_id);
-        let mut vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
-        let freeze = sc.take_shared_by_id<EmergencyFreeze>(ou.emergency_freeze_id());
-        let p = sc.take_shared<Proposal<AdoptDenyCap<REG>>>();
-        let cap = regulated_coin_for_testing::deny_cap(true, sc.ctx());
-        cap_id = object::id(&cap);
-        let ticket = board_voting::ticket_from_vote(&mut ou, p, &freeze, &clock, sc.ctx());
-        deny_list_ops::execute_adopt_deny_cap<REG>(&mut vault, cap, ticket);
-        assert!(vault.ids_for_type<DenyCapV2<REG>>() == vector[cap_id]);
-        ts::return_shared(freeze);
-        ts::return_shared(vault);
-        ts::return_shared(ou);
-    };
-
     with_ou!(&mut sc, ou_id, |ou, vault, freeze, clock, ctx| {
         let ticket = board_voting::submit_vote_execute(
             ou,
             option::none(),
-            return_deny_cap::new<REG>(cap_id, NEW_HOLDER),
+            adopt_cap::new<DenyCapV2<REG>>(cap_id),
             freeze,
             clock,
             ctx,
         );
-        deny_list_ops::execute_return_deny_cap<REG>(vault, ticket);
-        assert!(vault.ids_for_type<DenyCapV2<REG>>().is_empty());
+        vault_ops::execute_adopt_cap(vault, cap, ticket);
+        assert!(vault.ids_for_type<DenyCapV2<REG>>() == vector[cap_id]);
     });
-    sc.next_tx(NEW_HOLDER);
-    let cap = sc.take_from_address_by_id<DenyCapV2<REG>>(NEW_HOLDER, cap_id);
-    ts::return_to_address(NEW_HOLDER, cap);
-    clock.destroy_for_testing();
+    let mut dl = deny_list::new_for_testing(sc.ctx());
+    deny(&mut sc, ou_id, &mut dl, cap_id, vector[ALICE]);
+    assert!(coin::deny_list_v2_contains_next_epoch<REG>(&dl, ALICE));
+    std::unit_test::destroy(dl);
     sc.end();
 }
 

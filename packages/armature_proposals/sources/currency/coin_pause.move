@@ -3,7 +3,7 @@ module armature_proposals::coin_pause;
 use std::internal::{Self, Permit};
 
 /// Turn on coin `T`'s global pause with the `DenyCapV2<T>` the OU holds
-/// (`AdoptDenyCap`): no address can use `Coin<T>` as a transaction input from
+/// (adopted with `AdoptCap`): no address can use `Coin<T>` as a transaction input from
 /// then on, and none can receive it from the next epoch
 /// (`coin::deny_list_v2_enable_global_pause`). Aborts in the handler if the
 /// cap was made without `allow_global_pause`.

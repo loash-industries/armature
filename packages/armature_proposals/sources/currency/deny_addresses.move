@@ -15,7 +15,7 @@ const ETooManyAddresses: u64 = 1;
 const MAX_ADDRESSES: u64 = 100;
 
 /// Add `addresses` to coin `T`'s deny list with the `DenyCapV2<T>` the OU
-/// holds (`AdoptDenyCap`). A denied address cannot use `Coin<T>` as a
+/// holds (adopted with `AdoptCap`). A denied address cannot use `Coin<T>` as a
 /// transaction input from then on, and cannot receive it from the next epoch
 /// (`coin::deny_list_v2_add`). Adding an address already denied changes
 /// nothing.

@@ -1,8 +1,8 @@
 # Changelog
 
-## 2026-12-10 — Restored the deny-list proposal types; AdoptCap refuses DenyCapV2
+## 2026-12-10 — Restored the deny-list and global-pause proposal types
 
-Restored the regulated-coin types removed in 6655afc, unchanged: `AdoptDenyCap<T>`, `DenyAddresses<T>`, `UndenyAddresses<T>`, `PauseCoin<T>`, `UnpauseCoin<T>` and `ReturnDenyCap<T>` (`armature_proposals::deny_list_ops`), their `type_permissions` entries (`adopt_deny_cap`, `deny_list` scoped to `DenyCapV2<T>`, `return_deny_cap`), tests (`deny_list_ops_tests`, `regulated_coin_for_testing`, type-permission tests) and docs. They make the Org Stack's currency sub-OU able to manage a regulated coin's blocklist and global pause. `adopt_cap::new` now also refuses `DenyCapV2<_>` (`EHasOwnAdoptType`), so a deny cap's custody always goes through `AdoptDenyCap<T>` and its `DenyCapAdopted` event, as `TreasuryCap` goes through `AdoptCurrency`; `adopt_cap_takes_other_coin_caps` became `adopt_cap_refuses_deny_cap`. Proposals-only and upgrade-compatible with PTU proposals v2 (dry run succeeds). Suites: proposals 220/220, both gate checkers pass.
+Restored four of the regulated-coin types removed in 6655afc: `DenyAddresses<T>`, `UndenyAddresses<T>`, `PauseCoin<T>` and `UnpauseCoin<T>` (`armature_proposals::deny_list_ops`), with their `type_permissions` entries (`deny_list` = VAULT_BORROW, `deny_cap_scope<T>` = [`DenyCapV2<T>`]), tests and docs. They let the Org Stack's currency sub-OU run a regulated coin's blocklist and global pause. The custody types AdoptDenyCap and ReturnDenyCap are not restored: a `DenyCapV2<T>` enters the vault through the generic `AdoptCap` (which names the cap's ID) and leaves through the generic ReleaseCap (armature#200) or any type holding VAULT_EXTRACT; `AdoptCap` keeps accepting `DenyCapV2`. New test `adopt_cap_then_deny` adopts the cap with AdoptCap and blocks an address with it. Proposals-only and upgrade-compatible with PTU proposals v2. Suites: proposals 216/216, both gate checkers pass.
 
 ## 2026-12-09 — upgrade armature_framework and armature_proposals on PTU to v2
 

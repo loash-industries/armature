@@ -208,9 +208,7 @@ Handlers for framework types live in `armature_framework/sources/handlers` (only
 | `configure_mint_allowance` | `ConfigureMintAllowance<T>` | own type-state (minter allowlist read by `currency_ops::mint_allowance_bypass`) | none |
 | `currency_ops` | `BurnCoin<T>` | `treasury_vault::withdraw()` + `borrow_cap_mut()` | `burn_coin()` = TREASURY_WITHDRAW + VAULT_BORROW, scope [`TreasuryCap<T>`] |
 | `currency_ops` | `ReturnCurrencyCap<T>` | `capability_vault::extract_cap()` | `return_currency_cap()` = VAULT_EXTRACT |
-| `deny_list_ops` | `AdoptDenyCap<T>` | `capability_vault::store_cap()` (DenyCapV2 passed by value) | `adopt_deny_cap()` = VAULT_STORE |
 | `deny_list_ops` | `DenyAddresses<T>`, `UndenyAddresses<T>`, `PauseCoin<T>`, `UnpauseCoin<T>` | `capability_vault::borrow_cap_mut()` (DenyCapV2), then `coin::deny_list_v2_*` on the shared `DenyList` | `deny_list()` = VAULT_BORROW, scope `deny_cap_scope<T>()` = [`DenyCapV2<T>`] |
-| `deny_list_ops` | `ReturnDenyCap<T>` | `capability_vault::extract_cap()` | `return_deny_cap()` = VAULT_EXTRACT |
 | `freeze_ops` (framework) | `TransferFreezeAdmin` | `emergency::unfreeze_all()` | fixed |
 | `freeze_ops` (framework) | `UnfreezeProposalType` | `emergency::governance_unfreeze_type()` | fixed |
 | `freeze_ops` (framework) | `UpdateFreezeConfig`, `UpdateFreezeExemptTypes` | `emergency::update_freeze_duration()`, `add/remove_freeze_exempt_type()` | fixed |

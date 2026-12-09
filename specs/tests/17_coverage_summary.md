@@ -34,6 +34,7 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `charter_tests` | 2 |
 | | `composite_tests` | 20 |
 | | `currency_ops_tests` | 12 |
+| | `deny_list_ops_tests` | 12 |
 | | `emergency_freeze_tests` | 8 |
 | | `lifecycle_tests` | 2 |
 | | `member_ops_tests` | 15 |
@@ -182,7 +183,7 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 
 ## Proposal Type Coverage
 
-42 payload types across four packages (41 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
+46 payload types across four packages (45 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
 
 | # | Type | Package | Happy path | Abort | Suites |
 |---|------|---------|-----------|-------|--------|
@@ -224,10 +225,14 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 | 36 | `ControllerBatchRemoveMembers` | proposals | `controller_batch_remove_members_e2e` | `controller_batch_remove_members_nonmember_aborts`, `controller_batch_remove_members_empty_aborts`, `controller_batch_remove_members_oversize_aborts` | subou_ops |
 | 37 | `ProposeUpgrade` | proposals | `upgrade_e2e`, `adopt_then_upgrade_e2e` | `upgrade_vault_mismatch_aborts`, `propose_upgrade_wrong_package_aborts`, `propose_upgrade_stale_package_aborts` (`upgrade_ops::EPackageMismatch`) | upgrade_ops |
 | 38 | `AdoptUpgradeCap` | proposals | `adopt_then_upgrade_e2e` | `adopt_wrong_cap_aborts` (`upgrade_ops::ECapIdMismatch`), `adopt_wrong_package_aborts` (`upgrade_ops::EPackageMismatch`) | upgrade_ops |
-| 39 | `AdoptCap` | proposals | `adopt_cap_e2e`, `adopt_subou_control_e2e` (the adopter then pauses the SubOU) | `adopt_cap_wrong_cap_aborts`, `adopt_cap_wrong_type_aborts`, `adopt_cap_vault_mismatch_aborts`, `adopt_cap_refuses_treasury_cap`, `adopt_cap_refuses_deny_cap`, `adopt_cap_refuses_upgrade_cap`, `adopt_cap_refuses_subou_control`, `adopt_subou_control_refuses_self` (`vault_ops::ESelfControl`), `adopt_subou_control_wrong_subou_aborts`, `adopt_subou_control_unregistered_aborts`, `adopt_subou_control_wrong_type_aborts`, `adopt_subou_control_wrong_cap_aborts`, `adopt_subou_control_vault_mismatch_aborts` | vault_ops |
-| 40 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
-| 41 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
-| 42 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
+| 39 | `AdoptCap` | proposals | `adopt_cap_e2e`, `adopt_subou_control_e2e` (the adopter then pauses the SubOU) | `adopt_cap_wrong_cap_aborts`, `adopt_cap_wrong_type_aborts`, `adopt_cap_vault_mismatch_aborts`, `adopt_cap_refuses_treasury_cap`, `adopt_cap_refuses_upgrade_cap`, `adopt_cap_refuses_subou_control`, `adopt_subou_control_refuses_self` (`vault_ops::ESelfControl`), `adopt_subou_control_wrong_subou_aborts`, `adopt_subou_control_unregistered_aborts`, `adopt_subou_control_wrong_type_aborts`, `adopt_subou_control_wrong_cap_aborts`, `adopt_subou_control_vault_mismatch_aborts` | vault_ops |
+| 40 | `DenyAddresses<T>` | proposals | `deny_then_undeny`, `deny_accepts_the_most_addresses`, `adopt_cap_then_deny` (the cap adopted with `AdoptCap`) | `deny_refuses_an_empty_list` (`deny_addresses::ENoAddresses`), `deny_refuses_a_cap_not_in_the_vault` (`ECapNotInVault`), `deny_refuses_a_cap_of_another_type`, `deny_refuses_another_coins_deny_cap` (`ECapTypeMismatch`), `deny_refuses_another_ous_vault` (`EVaultOUMismatch`) | deny_list_ops |
+| 41 | `UndenyAddresses<T>` | proposals | `deny_then_undeny` | `undeny_refuses_too_many_addresses` (`deny_addresses::ETooManyAddresses`) | deny_list_ops |
+| 42 | `PauseCoin<T>` | proposals | `pause_turns_on_the_global_pause` | `pause_aborts_without_allow_global_pause` (`coin::EGlobalPauseNotAllowed`) | deny_list_ops |
+| 43 | `UnpauseCoin<T>` | proposals | `unpause_coin_grant` | — | type_permission |
+| 44 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
+| 45 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
+| 46 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
 
 ## Demo Flow Coverage
 

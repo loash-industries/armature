@@ -3,14 +3,13 @@ module armature_proposals::adopt_cap;
 use armature::capability_vault::SubOUControl;
 use std::internal::{Self, Permit};
 use std::type_name::{Self, TypeName};
-use sui::coin::{DenyCapV2, TreasuryCap};
+use sui::coin::TreasuryCap;
 use sui::package::UpgradeCap;
 
 // === Errors ===
 
-/// `TreasuryCap<T>`, `DenyCapV2<T>` and `UpgradeCap` have their own types,
-/// `AdoptCurrency<T>`, `AdoptDenyCap<T>` and `AdoptUpgradeCap`, whose events
-/// indexers read.
+/// `TreasuryCap<T>` and `UpgradeCap` have their own types, `AdoptCurrency<T>`
+/// and `AdoptUpgradeCap`, whose events indexers read.
 const EHasOwnAdoptType: u64 = 0;
 
 /// Take custody of any `key + store` object held at an address, such as
@@ -40,7 +39,7 @@ public struct AdoptCap has drop, store {
 // === Constructor ===
 
 /// Adopt the object `cap_id`, of type `T`. Aborts with `EHasOwnAdoptType`
-/// for `TreasuryCap<_>`, `DenyCapV2<_>` and `UpgradeCap`.
+/// for `TreasuryCap<_>` and `UpgradeCap`.
 public fun new<T: key + store>(cap_id: ID): AdoptCap {
     let cap_type = type_name::with_defining_ids<T>();
     assert!(!has_own_adopt_type(&cap_type), EHasOwnAdoptType);
@@ -68,16 +67,11 @@ public(package) fun permit(): Permit<AdoptCap> { internal::permit() }
 
 // === Internal ===
 
-/// `UpgradeCap`, or `TreasuryCap<_>` or `DenyCapV2<_>` for any coin.
+/// `UpgradeCap`, or `TreasuryCap<_>` for any coin.
 fun has_own_adopt_type(t: &TypeName): bool {
     if (t == &type_name::with_defining_ids<UpgradeCap>()) return true;
-    is_coin_cap(t, &type_name::with_defining_ids<TreasuryCap<AdoptCap>>())
-        || is_coin_cap(t, &type_name::with_defining_ids<DenyCapV2<AdoptCap>>())
-}
-
-/// Whether `t` is `generic` with any type argument.
-fun is_coin_cap(t: &TypeName, generic: &TypeName): bool {
-    t.address_string() == generic.address_string()
-        && t.module_string() == generic.module_string()
-        && t.datatype_string() == generic.datatype_string()
+    let treasury = type_name::with_defining_ids<TreasuryCap<AdoptCap>>();
+    t.address_string() == treasury.address_string()
+        && t.module_string() == treasury.module_string()
+        && t.datatype_string() == treasury.datatype_string()
 }
