@@ -12,8 +12,8 @@
 /// - `MetadataCap<ARMNT>`: changes the name, description and icon URL in
 ///   the coin registry.
 ///
-/// No coins exist at publish: the supply starts at zero. The coin is not
-/// regulated, so no address can be blocked and transfers cannot be paused.
+/// Publishing also mints the initial supply, 100,000 ARMNT, to the publisher.
+/// The coin is not regulated, so no address can be blocked and transfers cannot be paused.
 ///
 /// The registry holds the `Currency<ARMNT>` at 0xc until someone calls
 /// `coin_registry::finalize_registration` in a later transaction; anyone
@@ -24,6 +24,7 @@
 module armature_token::armnt;
 
 use std::string;
+use sui::coin;
 use sui::coin_registry;
 
 const DECIMALS: u8 = 9;
@@ -32,12 +33,14 @@ const NAME: vector<u8> = b"Armature Network Token";
 const DESCRIPTION: vector<u8> =
     b"ARMNT is the governance token of the Armature Network, the on-chain framework for running organizations on Sui. Holders stake ARMNT behind a delegate, and delegates propose and vote with that weight on how the network is run: upgrades to the Armature packages, spending from the network treasury, and how much ARMNT is minted or burned.";
 const ICON_URL: vector<u8> = b"https://armature.network/icons/favicon.svg";
+/// 100,000 ARMNT in base units (9 decimals), minted to the publisher at publish.
+const INITIAL_SUPPLY: u64 = 100_000_000_000_000;
 
 /// One-time witness, and the coin's type: `armature_token::armnt::ARMNT`.
 public struct ARMNT has drop {}
 
 fun init(otw: ARMNT, ctx: &mut TxContext) {
-    let (currency, treasury_cap) = coin_registry::new_currency_with_otw(
+    let (currency, mut treasury_cap) = coin_registry::new_currency_with_otw(
         otw,
         DECIMALS,
         string::utf8(SYMBOL),
@@ -49,6 +52,7 @@ fun init(otw: ARMNT, ctx: &mut TxContext) {
     let metadata_cap = currency.finalize(ctx);
 
     let publisher = ctx.sender();
+    coin::mint_and_transfer(&mut treasury_cap, INITIAL_SUPPLY, publisher, ctx);
     transfer::public_transfer(treasury_cap, publisher);
     transfer::public_transfer(metadata_cap, publisher);
 }
@@ -60,6 +64,9 @@ public fun init_for_testing(ctx: &mut TxContext) {
 
 #[test_only]
 public fun decimals(): u8 { DECIMALS }
+
+#[test_only]
+public fun initial_supply(): u64 { INITIAL_SUPPLY }
 
 #[test_only]
 public fun icon_url(): vector<u8> { ICON_URL }

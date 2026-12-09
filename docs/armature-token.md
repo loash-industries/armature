@@ -30,7 +30,8 @@ manage any other coin.
 ## What Publishing Creates
 
 Publishing registers the currency in Sui's coin registry and gives the
-publisher two caps. No coins exist yet: the supply starts at zero.
+publisher two caps, plus the initial supply of 100,000 ARMNT
+(`INITIAL_SUPPLY`, `100_000_000_000_000` base units) as one coin.
 
 | Cap | What it does | How an OU takes it over |
 |---|---|---|
@@ -56,6 +57,9 @@ sending it, and its transfers cannot be paused. That cannot be added later.
    and pass the cap into its handler when the proposal executes.
 4. Add the coin to the coin registry in `dynamic-config-registry`, so the
    public CDN re-hosts its icon under the coin's type.
+5. Distribute the initial 100,000 ARMNT from the publisher's wallet, for
+   example into the network OU's treasury or to the first stakers. It sits in
+   that one wallet until then.
 
 ## Minting and Burning Through an OU
 
