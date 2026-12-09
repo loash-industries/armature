@@ -119,6 +119,9 @@ const EComposableCooldownConflict: u64 = 35;
 /// ticket minted while the OU was Active, or a later step of the composite
 /// that ran SpawnOU, can reach this.
 const EMigrationTypeLocked: u64 = 36;
+/// `pin_subou_controls_at_construction` on a type whose borrow scope does not
+/// hold SubOUControl: pinning it to SubOU controls would restrict nothing.
+const ENoSubOUControlScope: u64 = 37;
 
 // === Constants ===
 
@@ -507,11 +510,29 @@ public(package) fun create_subou_returning_vault_configured(
     parent_floor: u64,
     ctx: &mut TxContext,
 ): (OU, emergency::FreezeAdminCap, capability_vault::CapabilityVault) {
+    create_unshared(gov_init, name, metadata_uri, true, config_overrides, parent_floor, ctx)
+}
+
+/// Build an OU and share its treasury, charter and emergency freeze, but
+/// return the OU, its FreezeAdminCap and its CapabilityVault unshared, for
+/// `org`'s builder to wire SubOUControls into the vault and adjust type slots
+/// before sharing. `is_subou` selects the SubOU defaults and the SubOU checks
+/// (Board only, no SubOU-blocked overrides). Share the OU with `share_root`
+/// or `share_subou`. Only callable within the framework package.
+public(package) fun create_unshared(
+    gov_init: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    is_subou: bool,
+    config_overrides: vector<ProposalTypeInit>,
+    parent_floor: u64,
+    ctx: &mut TxContext,
+): (OU, emergency::FreezeAdminCap, capability_vault::CapabilityVault) {
     let (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap) = build(
         gov_init,
         name,
         metadata_uri,
-        true,
+        is_subou,
         config_overrides,
         parent_floor,
         option::none(),
@@ -629,6 +650,51 @@ public(package) fun create_subou_configured_with_floor(
 public(package) fun share_subou(mut ou: OU, controller_cap_id: ID) {
     ou.controller_cap_id = option::some(controller_cap_id);
     transfer::share_object(ou);
+}
+
+/// Share an OU from `create_unshared` as a root OU, with no controller.
+/// Framework-only, like `share_subou`; its caller (`org`) passes only OUs it
+/// has just created.
+#[allow(lint(custom_state_change, share_owned))]
+public(package) fun share_root(ou: OU) {
+    transfer::share_object(ou);
+}
+
+/// Remove the slot of the type named `name` from an OU that is still being
+/// built (not yet shared), with no vote: what a DisableProposalType vote
+/// would do straight after creation. Aborts with EUndisableableType for a
+/// core undisableable type and ETypeNotEnabled for an absent one.
+/// Framework-only: `org`'s builder, on OUs it has just created.
+public(package) fun disable_type_at_construction(self: &mut OU, name: TypeName) {
+    assert!(!is_undisableable_type(&name), EUndisableableType);
+    let ou_id = self.id();
+    remove_slot(&mut self.id, ou_id, name);
+}
+
+/// Set the `borrow_ids` of the type named `name` on an OU that is still being
+/// built to `control_ids`, so its requests may borrow or loan only those
+/// SubOUControls. The type's borrow scope must hold SubOUControl
+/// (ENoSubOUControlScope); `proposal::with_borrow_ids` caps the list and
+/// refuses duplicates. Framework-only: `org`'s builder, which passes the
+/// controls it has just wired into this OU's vault.
+public(package) fun pin_subou_controls_at_construction(
+    self: &mut OU,
+    name: TypeName,
+    control_ids: vector<ID>,
+) {
+    let ou_id = self.id();
+    let entry = self.slot_mut(&name);
+    assert!(
+        entry.config.may_borrow(&type_name_of<capability_vault::SubOUControl>()),
+        ENoSubOUControlScope,
+    );
+    entry.config = entry.config.with_borrow_ids(control_ids);
+    event::emit(TypeSlotConfigUpdated {
+        ou_id,
+        type_name: name.into_string(),
+        display_key: entry.display_key,
+        config: entry.config,
+    });
 }
 
 /// Permissionless cleanup of a Migrating OU.

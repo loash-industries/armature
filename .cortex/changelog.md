@@ -1,9 +1,8 @@
 # Changelog
 
-## 2026-12-09 — add configured org creation with sub-OUs and currency deny-list proposal types
+## 2026-12-09 — add OrgBuilder for one-transaction organization construction
 
-- Added `org::create_configured_with_subous` in `packages/armature_framework/sources/org.move`, which creates a top OU (board or staked governance) plus board-governed sub-OUs in one transaction: each sub-OU's `SubOUControl` is stored in the top OU's vault, the top `FreezeAdminCap` goes to the sender, and each sub-OU's `FreezeAdminCap` goes to a chosen `subou_freeze_admin`. This lets a staked OU gain sub-OUs immediately instead of waiting for a long post-creation vote.
-- Added six deny-list proposal types in `armature_proposals` currency (`AdoptDenyCap`, `DenyAddresses`, `UndenyAddresses`, `PauseCoin`, `UnpauseCoin`, and `ReturnDenyCap`) with handlers in `packages/armature_proposals/sources/currency/deny_list_ops.move` operating over a vault-held `DenyCapV2<T>` and Sui's `DenyList`, plus `type_permissions` entries, tests, and updates to `docs/proposal-types.md`, `docs/staked-governance.md`, and `specs/03_core_spec.md`.
+Added a hot-potato `OrgBuilder` to `armature::org`: `begin` creates the top OU (Board or Staked, with overrides and a `FreezeAdminCap` to a chosen address), `add_subou` adds Board SubOUs as peers or nested to any depth with their `SubOUControl` wired into the parent's vault, `disable_type<T>` removes a default type at construction (the core undisableable types are refused), `pin_to_subous<T>` sets a type's `borrow_ids` to chosen direct SubOUs' controls, and `finish` shares everything. A PTB can build any organization shape in one transaction, including a staked top OU with SubOUs and no vote. New `ou` package helpers: `create_unshared`, `share_root`, `disable_type_at_construction`, `pin_subou_controls_at_construction` (`ENoSubOUControlScope=37`); overrides keep every construction check and floor. Added `docs/org-builder.md` and pointed `docs/staked-governance.md`, `docs/tribe-creation.md` and `docs/version-gating.md` at it.
 
 ## 2026-12-08 — document the rationale behind bypass_forbidden_scope in external_execution
 
