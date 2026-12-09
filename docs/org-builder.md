@@ -68,10 +68,10 @@ overrides, disabled types, pins, and freeze admin.
   vault. An address can halt the SubOU's proposal types for up to a week. In
   the parent's vault the cap is held as a CreateConfiguredSubOU vote holds it,
   and the parent can later spin the SubOU out, since SpinOutSubOU takes the
-  cap from there. No built-in proposal type moves a cap from an address into
-  the vault afterwards, so a SubOU that may be spun out should keep its cap in
-  the vault from the start. No built-in type uses a vaulted cap to freeze the
-  SubOU.
+  cap from there. A cap sent to an address can be moved into the vault later
+  by an AdoptCap vote in the parent, which the cap's holder executes, after
+  which the SubOU can be spun out. No built-in type uses a vaulted cap to
+  freeze the SubOU.
 - `pin_to_subous` works on types whose borrow scope holds SubOUControl, such as
   PauseSubOUExecution or ReclaimCapFromSubOU, so a parent with several SubOUs
   can act on some of them with one type and not the others. A pin limits what
@@ -98,7 +98,8 @@ overrides, disabled types, pins, and freeze admin.
   CreateConfiguredSubOU proposal would have made it. The fixed shapes
   (`create_org_configured`, `tribe::create_tribe`) and
   `tribe::create_wired_subou` always send a SubOU's FreezeAdminCap to an
-  address, so their SubOUs cannot be spun out.
+  address, so their SubOUs can be spun out only after the parent adopts that
+  cap with AdoptCap.
 - The parent still needs controller types enabled (for example from
   `tribe_setup`) to act on its SubOUs.
 - All OUs start at the framework's current version floor.
