@@ -20,7 +20,7 @@ OU must be added before anything names it.
 | `org::begin(gov, name, uri, overrides, freeze_admin): (OrgBuilder, ID)` | Creates the top OU, Board or Staked, with `overrides` over its default slots. Its FreezeAdminCap goes to `freeze_admin`. Returns the builder and the top OU's ID. |
 | `builder.add_subou(parent_id, board, name, uri, overrides, freeze_admin): ID` | Creates a Board SubOU under `parent_id`, which may be the top OU or any SubOU already added. Its SubOUControl goes into the parent's vault. Its FreezeAdminCap goes to the `freeze_admin` address, or into the parent's vault when `freeze_admin` is none. Emits SubOUCreated and SubOUConfigured. Returns its ID. |
 | `builder.disable_type<T>(ou_id)` | Removes type `T` from an OU in the builder, as a DisableProposalType vote would straight after creation. |
-| `builder.pin_to_subous<T>(ou_id, subou_ids)` | Sets the `borrow_ids` of type `T` on `ou_id` to the SubOUControls of `subou_ids`, which must be its direct SubOUs. A request of `T` from that OU can then reach only those SubOUs. |
+| `builder.pin_to_subous<T>(ou_id, subou_ids)` | Sets the `borrow_ids` of type `T` on `ou_id` to the SubOUControls of `subou_ids`, which must be its direct SubOUs. A request of `T` from that OU can then borrow or loan only those SubOUs' controls. What a pin does not limit is below. |
 | `builder.top_id(): ID` | The top OU's ID. |
 | `org::finish(builder): ID` | Shares every OU and vault. Returns the top OU's ID. |
 
@@ -74,7 +74,17 @@ overrides, disabled types, pins, and freeze admin.
   SubOU.
 - `pin_to_subous` works on types whose borrow scope holds SubOUControl, such as
   PauseSubOUExecution or ReclaimCapFromSubOU, so a parent with several SubOUs
-  can act on some of them with one type and not the others.
+  can act on some of them with one type and not the others. A pin limits what
+  a request may borrow or loan, and nothing else. Extracting a cap needs only
+  VAULT_EXTRACT and ignores borrow IDs, so a type that also holds that bit can
+  still take any control out of the vault. Of the built-in types, only
+  SpinOutSubOU pairs a SubOUControl scope with VAULT_EXTRACT, and its handler
+  spins out only the SubOU whose control it loaned. A pin names SubOUs, not
+  subtrees: a request made with a pinned control is privileged on that SubOU,
+  so the pin does not narrow what it may do there, including with the
+  controls of that SubOU's own SubOUs. Borrow IDs also apply to every cap type
+  in the scope, not only SubOUControl, so pinning a type whose scope holds
+  other caps stops it borrowing them.
 
 ## What Stays Fixed
 

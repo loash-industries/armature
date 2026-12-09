@@ -186,6 +186,11 @@ public fun disable_type<T>(builder: &mut OrgBuilder, ou_id: ID) {
 /// (ENotDirectSubOU) and the list must not be empty (ENoSubOUs). `T` must be
 /// enabled on the OU with SubOUControl in its borrow scope
 /// (`ou::ENoSubOUControlScope`). Replaces any borrow IDs `T` had.
+///
+/// The pin limits borrowing and loans only. `extract_cap` ignores borrow IDs,
+/// so a `T` that also holds VAULT_EXTRACT can still take any control out of
+/// the vault. Borrow IDs apply to every cap type in `T`'s scope, so a `T`
+/// whose scope also holds other caps can no longer borrow them.
 public fun pin_to_subous<T>(builder: &mut OrgBuilder, ou_id: ID, subou_ids: vector<ID>) {
     assert!(!subou_ids.is_empty(), ENoSubOUs);
     let i = index_of(builder, ou_id);
