@@ -99,7 +99,7 @@ These threats were identified in design or security review and resolved with pro
 
 **Original risk:** A bypass type granted `TYPE_ADMIN`, `MIGRATE`, `VAULT_EXTRACT` or `FREEZE`, now or by a later `UpdateProposalConfig`, would let a path with no vote change who may do what.
 
-**Resolution:** `external_execution::bypass_forbidden_bits` are refused when the bypass is enabled and again at every `ticket_from_cap` (`EBypassForbiddenBits`).
+**Resolution:** `external_execution::bypass_forbidden_bits` are refused when the bypass is enabled and again at every `ticket_from_cap` (`EBypassForbiddenBits`). The same two points refuse a borrow scope holding `UpgradeCap` or `SubOUControl` (`bypass_forbidden_scope`, `EBypassForbiddenScope`), so a no-vote path can never loan upgrade authority or a SubOU's control token, even if a module that can produce the type's `Permit` adds a bypass minter.
 
 ### 2.14 Type-Key Spoofing → Resolved (ARMATURE-9)
 

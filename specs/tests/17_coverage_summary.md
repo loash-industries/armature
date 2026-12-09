@@ -15,7 +15,7 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `ou_tests` | 20 |
 | | `emergency_tests` | 18 |
 | | `encrypted_entry_tests` | 39 |
-| | `external_execution_tests` | 26 |
+| | `external_execution_tests` | 28 |
 | | `freeze_ops_tests` | 5 |
 | | `freeze_path_tests` | 7 |
 | | `gate_tests` | 34 |
@@ -28,7 +28,7 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `treasury_vault_tests` | 17 |
 | | `tribe_tests` | 41 |
 | | `sources/utils.move` (unit tests) | 8 |
-| | **framework total** | **418** |
+| | **framework total** | **420** |
 | `armature_proposals` | `admin_ops_tests` | 21 |
 | | `board_ops_tests` | 6 |
 | | `charter_tests` | 2 |
@@ -86,6 +86,7 @@ Unless noted, each invariant has at least one happy-path and one negative test. 
 | A ticket authorizes only its own type's bits (composite steps do not pool; bypass and atomic tickets carry their slot's bits) | `composite_steps_perform_their_own_mutations` | `composite_send_coin_step_cannot_add_member`, `bypass_ticket_cannot_unfreeze_other_type`, `bypass_ticket_cannot_withdraw_from_treasury`, `bypass_ticket_cannot_add_board_member`, `atomic_ticket_cannot_migrate_ou`, `atomic_ticket_cannot_unfreeze_other_type` (`proposal::EPermissionDenied`) | composite (pr), external_type_lifecycle |
 | Only `P`'s defining module can spend or close an `ExecutionTicket<P>` or mint a bypass ticket for `P` (`Permit<P>`) | Structural. Handlers read arguments from the payload and check object arguments against it: `autojoin_adds_only_the_sender`, `transfer_assets_moves_listed_coin_to_target` | `transfer_assets_wrong_target_aborts` (`lifecycle_ops::ETargetTreasuryMismatch`), `mint_into_foreign_treasury_aborts` (`currency_ops::EVaultOUMismatch`), `send_coin_to_ou_target_mismatch_aborts` (`treasury_ops::EVaultOUMismatch`) | autojoin_e2e, lifecycle_ops, currency_ops, treasury_ops |
 | A bypass-enabled type never holds TYPE_ADMIN, MIGRATE, VAULT_EXTRACT or FREEZE | — | `execute_enable_bypass_type_forbidden_bits_aborts`, `ticket_from_cap_forbidden_bits_aborts` (`external_execution::EBypassForbiddenBits`) | external_execution |
+| A bypass-enabled type's borrow scope never holds `UpgradeCap` or `SubOUControl` | — | `execute_enable_bypass_type_forbidden_scope_aborts`, `ticket_from_cap_forbidden_scope_aborts` (`external_execution::EBypassForbiddenScope`) | external_execution |
 | A bypass type authenticates its caller in its own mint entry | `mint_allowance_bypass_allowed_minter_mints_within_cap`, `mint_allowance_bypass_cap_is_stored`, `autojoin_happy_path` | `mint_allowance_bypass_outsider_aborts` (`currency_ops::ENotAllowedMinter`), `mint_allowance_bypass_over_cap_aborts` (`EExceedsAllowance`), `mint_allowance_bypass_unconfigured_aborts` (`EAllowanceNotConfigured`), `mint_allowance_bypass_disabled_aborts` (`EAllowanceDisabled`); `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | currency_ops, autojoin_e2e |
 | `EnableBypassType` needs 80% of the whole board and cannot bootstrap itself | `execute_enable_bypass_type_e2e` | `execute_enable_bypass_type_below_floor_aborts`, `execute_enable_bypass_type_zero_weight_aborts` (`external_execution::EApprovalFloorNotMet`), `execute_enable_bypass_type_self_bootstrap_denied` (`ESelfBootstrapDenied`) | external_execution |
 | Bypass mint guards (cap's OU, enabled, not paused, cooldown) | `external_executed_create_happy_path`, `ticket_from_cap_readonly_happy_path` | `external_executed_create_cap_for_wrong_ou_aborts` (`proposal::ECapOUMismatch`), `external_executed_create_type_not_enabled_aborts`, `external_executed_create_cooldown_enforced`, `external_executed_create_execution_paused_aborts`, `external_executed_create_controller_paused_aborts`, `ticket_from_cap_readonly_cooldown_type_aborts` | external_execution |

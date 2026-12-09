@@ -65,6 +65,7 @@ Real suites: `packages/armature_proposals/tests/admin_ops_tests.move` (21), `pac
 | EnableBypassType | `execute_enable_bypass_type_wrong_new_type_aborts` | Abort `external_execution::ETypeMismatch` |
 | EnableBypassType | `enable_bypass_type_composable_cooldown_conflict_aborts` | Abort `external_execution::EComposableCooldownConflict` |
 | EnableBypassType | `execute_enable_bypass_type_forbidden_bits_aborts` | Config holds TYPE_ADMIN: Abort `external_execution::EBypassForbiddenBits` |
+| EnableBypassType | `execute_enable_bypass_type_forbidden_scope_aborts` | Config's borrow scope holds `UpgradeCap`: Abort `external_execution::EBypassForbiddenScope` |
 | EnableBypassType | `permissions_tests::enable_bypass_type_grants_high_bits` | Payload config's 80% bit stored |
 | EnableBypassType | `ou_tests::test_subou_default_types_omit_bypass_meta` | SubOUs are not seeded with either bypass meta-type |
 | DisableBypassType | `execute_disable_bypass_type_e2e` | Cap extracted and destroyed; slot removed |

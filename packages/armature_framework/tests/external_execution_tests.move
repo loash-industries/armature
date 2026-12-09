@@ -2,7 +2,7 @@
 module armature::external_execution_tests;
 
 use armature::board_voting;
-use armature::capability_vault::CapabilityVault;
+use armature::capability_vault::{CapabilityVault, SubOUControl};
 use armature::disable_bypass_type::DisableBypassType;
 use armature::emergency::EmergencyFreeze;
 use armature::enable_bypass_type::EnableBypassType;
@@ -23,6 +23,7 @@ use std::string;
 use std::type_name;
 use sui::clock;
 use sui::event;
+use sui::package::UpgradeCap;
 use sui::test_scenario;
 
 const CREATOR: address = @0xA;
@@ -1410,10 +1411,9 @@ fun ticket_from_cap_readonly_creates_no_objects() {
 
 // === Bypass-safe bits ===
 
-#[test, expected_failure(abort_code = armature::external_execution::EBypassForbiddenBits)]
-/// EnableBypassType refuses a config holding an authority-graph bit
-/// (TYPE_ADMIN here), even at the 80% floor.
-fun execute_enable_bypass_type_forbidden_bits_aborts() {
+/// Vote an EnableBypassType for `DummyBypass` with `config` through and
+/// execute it.
+fun enable_dummy_bypass_with(config: proposal::ProposalConfig) {
     let mut scenario = test_scenario::begin(CREATOR);
     let mut clock = clock::create_for_testing(scenario.ctx());
     create_test_ou(&mut scenario);
@@ -1422,9 +1422,6 @@ fun execute_enable_bypass_type_forbidden_bits_aborts() {
     scenario.next_tx(CREATOR);
     {
         let ou = scenario.take_shared<OU>();
-        let config = proposal::new_config(5_000, 8_000, 0, 604_800_000, 0, 0).with_permissions(
-            permissions::type_admin(),
-        );
         let payload = external_execution::new_enable_bypass_type(
             b"DummyBypass".to_ascii_string(),
             type_name::with_defining_ids<DummyBypass>(),
@@ -1472,6 +1469,14 @@ fun execute_enable_bypass_type_forbidden_bits_aborts() {
 }
 
 #[test, expected_failure(abort_code = armature::external_execution::EBypassForbiddenBits)]
+/// EnableBypassType refuses a config holding an authority-graph bit
+/// (TYPE_ADMIN here), even at the 80% floor.
+fun execute_enable_bypass_type_forbidden_bits_aborts() {
+    let config = proposal::new_config(5_000, 8_000, 0, 604_800_000, 0, 0);
+    enable_dummy_bypass_with(config.with_permissions(permissions::type_admin()));
+}
+
+#[test, expected_failure(abort_code = armature::external_execution::EBypassForbiddenBits)]
 /// A slot that later gains a forbidden bit (as an UpdateProposalConfig grant
 /// would) stops minting bypass tickets, whatever cap sits in the vault.
 fun ticket_from_cap_forbidden_bits_aborts() {
@@ -1485,6 +1490,64 @@ fun ticket_from_cap_forbidden_bits_aborts() {
         let config = proposal::new_config(5_000, 8_000, 0, 604_800_000, 0, 0).with_permissions(
             permissions::vault_extract(),
         );
+        ou.test_enable_type<DummyBypass>(b"DummyBypass".to_ascii_string(), config);
+        test_scenario::return_shared(ou);
+    };
+
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let freeze = scenario.take_shared<EmergencyFreeze>();
+        clock.set_for_testing(1000);
+        let cap = proposal::new_external_execution_cap_for_testing<DummyBypass>(
+            ou.id(),
+            scenario.ctx(),
+        );
+        let ticket = external_execution::ticket_from_cap<DummyBypass>(
+            &cap,
+            &mut ou,
+            &freeze,
+            option::none(),
+            DummyBypass { x: 1 },
+            internal::permit(),
+            &clock,
+            scenario.ctx(),
+        );
+        ticket.discharge(internal::permit());
+        proposal::destroy_external_execution_cap_for_testing(cap);
+        test_scenario::return_shared(freeze);
+        test_scenario::return_shared(ou);
+    };
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+// === Bypass-safe borrow scope ===
+
+#[test, expected_failure(abort_code = armature::external_execution::EBypassForbiddenScope)]
+/// EnableBypassType refuses a config whose borrow scope holds `UpgradeCap`,
+/// so no bypass type can loan a package's upgrade authority.
+fun execute_enable_bypass_type_forbidden_scope_aborts() {
+    enable_dummy_bypass_with(proposal::new_config(5_000, 8_000, 0, 604_800_000, 0, 0)
+        .with_permissions(permissions::vault_borrow())
+        .with_borrow_scope(vector[type_name::with_defining_ids<UpgradeCap>()]));
+}
+
+#[test, expected_failure(abort_code = armature::external_execution::EBypassForbiddenScope)]
+/// A slot whose scope later gains `SubOUControl` (as an UpdateProposalConfig
+/// would) stops minting bypass tickets, whatever cap sits in the vault.
+fun ticket_from_cap_forbidden_scope_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    create_test_ou(&mut scenario);
+
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        let config = proposal::new_config(5_000, 8_000, 0, 604_800_000, 0, 0)
+            .with_permissions(permissions::vault_borrow())
+            .with_borrow_scope(vector[type_name::with_defining_ids<SubOUControl>()]);
         ou.test_enable_type<DummyBypass>(b"DummyBypass".to_ascii_string(), config);
         test_scenario::return_shared(ou);
     };
