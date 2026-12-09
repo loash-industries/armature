@@ -216,6 +216,7 @@ Handlers for framework types live in `armature_framework/sources/handlers` (only
 | `subou_ops` | `PauseSubOUExecution`, `UnpauseSubOUExecution`, `ControllerBatch{Add,Remove}Members` | `loan_cap()` (SubOUControl), then SubOU mutators on a privileged request | `subou_control()` = VAULT_BORROW, scope [`SubOUControl`] |
 | `lifecycle_ops` (framework) | `CreateSubOU`, `CreateConfiguredSubOU`, `SpawnOU`, `SpinOutSubOU`, `TransferAssets` | vault / `set_migrating` / controller calls | fixed |
 | `upgrade_ops` | `AdoptUpgradeCap` | `capability_vault::store_cap()` (UpgradeCap passed by value; ID and package checked against the payload) | `adopt_upgrade_cap()` = VAULT_STORE |
+| `vault_ops` | `AdoptCap` | `capability_vault::store_cap()` (any cap passed by value; ID and type checked against the payload; a `SubOUControl` also checked against the SubOU and refused for the OU's own) | `adopt_cap()` = VAULT_STORE |
 | `upgrade_ops` | `ProposeUpgrade` | `capability_vault::loan_cap()` (UpgradeCap; package checked against the payload) | `propose_upgrade()` = VAULT_BORROW, scope `propose_upgrade_scope()` = [`UpgradeCap`] |
 
 Every handler follows the same pattern:

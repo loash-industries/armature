@@ -185,7 +185,7 @@ Each handler loans the `SubOUControl`, applies the change through a privileged r
 
 Two current constraints shape any future integration:
 
-- **A cap enters a vault only through a handler.** `capability_vault::store_cap<T, P>` needs a request carrying `VAULT_STORE`, and `store_cap_init` is framework-internal. Today caps enter vaults through `AdoptCurrency<T>` (a `TreasuryCap<T>` passed by value to its handler), `AdoptUpgradeCap` (an `UpgradeCap` passed by value), `TransferCapToSubOU` / `ReclaimCapFromSubOU` between OUs, `TransferAssets` during migration, or an integrator type holding `VAULT_STORE`.
+- **A cap enters a vault only through a handler.** `capability_vault::store_cap<T, P>` needs a request carrying `VAULT_STORE`, and `store_cap_init` is framework-internal. Today caps enter vaults through `AdoptCurrency<T>` (a `TreasuryCap<T>` passed by value to its handler), `AdoptUpgradeCap` (an `UpgradeCap` passed by value), `AdoptCap` (any other cap passed by value, a `SubOUControl` through its own entry), `TransferCapToSubOU` / `ReclaimCapFromSubOU` between OUs, `TransferAssets` during migration, or an integrator type holding `VAULT_STORE`.
 - **Loans are scoped.** A `ConfigureGateAccess` type would hold `VAULT_BORROW` with `borrow_scope = [GateOwnerCap]` at ≥ 8000, and its handler would `loan_cap<GateOwnerCap, ConfigureGateAccess>`, call the world contract, and `return_cap`. It could not reach any other cap in the vault (`proposal::EBorrowScopeDenied`). `upgrade_ops::execute_propose_upgrade` is the in-repo example: it loans the `UpgradeCap` under scope [`UpgradeCap`] and keeps it inside a `PendingUpgrade` hot potato.
 
 ---

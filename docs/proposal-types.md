@@ -213,6 +213,19 @@ Rate-limited withdrawal from the treasury. Uses `SmallPaymentState` (a dynamic f
 
 ---
 
+## Vault
+
+### `AdoptCap`
+Take custody of any `key + store` object held at an address, such as another package's admin cap, a `Publisher`, a coin's `MetadataCap`, or a SubOU's `FreezeAdminCap`. The payload names the object and its type (`adopt_cap::new<T>(cap_id)`, defining IDs), so voters approve one specific object. The executor passes the cap by value in the execution PTB, so they must own it; `vault_ops::execute_adopt_cap<T>` aborts unless it is the voted cap (`vault_ops::ECapIdMismatch`) of the voted type (`vault_ops::ETypeMismatch`). `TreasuryCap<T>` and `UpgradeCap` are refused at construction (`adopt_cap::EHasOwnAdoptType`): they go through `AdoptCurrency<T>` and `AdoptUpgradeCap`, whose events indexers read. Emits `CapAdopted`.
+
+A `SubOUControl` goes through `vault_ops::execute_adopt_subou_control` instead (`execute_adopt_cap` aborts `EUseAdoptSubOUControl`). Holding a SubOU's control makes the OU its controller, so the handler also takes the SubOU and checks that the control is for it (`EControlMismatch`) and is its registered control (`ENotRegisteredControl`). It refuses an OU's own control (`ESelfControl`): an OU controlling itself could pause itself, and only its controller, itself and paused, could unpause it. It emits `SubOUControlAdopted` as well as `CapAdopted`. No built-in type releases a control to an address; a third-party type holding `VAULT_EXTRACT` can. An OU taking the control of one of its own ancestors is not detected, since a SubOU records its control's ID and not its controller, so the chain cannot be walked on-chain.
+
+Vote-gated, like `AdoptCurrency`: the vault lists every cap ID in its own object, so letting anyone deposit could fill it. Once adopted, a cap can be borrowed by any of the OU's types whose borrow scope covers its type, and moved by any type holding `VAULT_EXTRACT`.
+
+**Bits:** `type_permissions::adopt_cap()` = `VAULT_STORE`. **Floor:** none.
+
+---
+
 ## Upgrade
 
 ### `AdoptUpgradeCap`
