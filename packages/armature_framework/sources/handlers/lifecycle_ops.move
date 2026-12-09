@@ -401,6 +401,24 @@ public fun finish_transfer_assets(self: AssetTransfer) {
     ticket.discharge(transfer_assets::permit());
 }
 
+// === Package Functions ===
+
+/// Emit the events a CreateConfiguredSubOU vote emits for a new SubOU
+/// (SubOUCreated, then SubOUConfigured naming the types `overrides` set),
+/// for the constructors that make a controlled SubOU without a vote: `org`'s
+/// builder and fixed shapes, and `tribe::create_wired_subou`. Indexers then
+/// see every SubOU's link to its controller the same way, however it was made.
+public(package) fun emit_configured_subou_events(
+    controller_ou_id: ID,
+    subou_id: ID,
+    control_cap_id: ID,
+    overrides: &vector<ProposalTypeInit>,
+) {
+    event::emit(SubOUCreated { controller_ou_id, subou_id, control_cap_id });
+    let type_names = overrides.map_ref!(|o| o.init_type_name().into_string());
+    event::emit(SubOUConfigured { controller_ou_id, subou_id, type_names });
+}
+
 // === Internal ===
 
 /// Body shared by CreateSubOU and CreateConfiguredSubOU: create the Board
@@ -447,6 +465,24 @@ fun create_controlled_subou<P>(
 }
 
 // === Test Helpers ===
+
+#[test_only]
+public fun new_subou_created_for_testing(
+    controller_ou_id: ID,
+    subou_id: ID,
+    control_cap_id: ID,
+): SubOUCreated {
+    SubOUCreated { controller_ou_id, subou_id, control_cap_id }
+}
+
+#[test_only]
+public fun new_subou_configured_for_testing(
+    controller_ou_id: ID,
+    subou_id: ID,
+    type_names: vector<std::ascii::String>,
+): SubOUConfigured {
+    SubOUConfigured { controller_ou_id, subou_id, type_names }
+}
 
 #[test_only]
 /// The new SubOU's ID, from the SubOUCreated event of the current transaction.

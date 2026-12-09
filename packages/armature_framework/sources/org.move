@@ -18,6 +18,7 @@ module armature::org;
 use armature::capability_vault;
 use armature::emergency;
 use armature::governance::{Self, GovernanceTypeInit};
+use armature::lifecycle_ops;
 use armature::ou::{Self, OU, ProposalTypeInit};
 use armature::version;
 use std::string::String;
@@ -117,8 +118,12 @@ public fun begin(
 /// checks (EBlockedProposalType, the config floors), and inherits its
 /// parent's version floor. Its SubOUControl goes into the parent's vault, so
 /// the parent controls it exactly as a CreateConfiguredSubOU proposal would
-/// have made it. Its FreezeAdminCap goes to `freeze_admin`. Returns the
-/// SubOU's ID. Aborts with EUnknownOU if `parent_id` is not in the builder.
+/// have made it, and it emits the same SubOUCreated and SubOUConfigured
+/// events. Its FreezeAdminCap goes to the `freeze_admin` address, or, when
+/// that is none, into the parent's vault, as a vote would store it. Only a
+/// SubOU whose cap is in its parent's vault can later be spun out
+/// (SpinOutSubOU takes the cap from there). Returns the SubOU's ID. Aborts
+/// with EUnknownOU if `parent_id` is not in the builder.
 public fun add_subou(
     builder: &mut OrgBuilder,
     parent_id: ID,
@@ -126,7 +131,7 @@ public fun add_subou(
     name: String,
     metadata_uri: String,
     overrides: vector<ProposalTypeInit>,
-    freeze_admin: address,
+    freeze_admin: Option<address>,
     ctx: &mut TxContext,
 ): ID {
     let parent = index_of(builder, parent_id);
@@ -145,7 +150,12 @@ public fun add_subou(
     let ctrl = capability_vault::new_subou_control(subou_id, ctx);
     let control_id = object::id(&ctrl);
     capability_vault::store_cap_init(&mut builder.nodes[parent].vault, ctrl);
-    emergency::transfer_admin_cap(freeze_cap, freeze_admin);
+    if (freeze_admin.is_some()) {
+        emergency::transfer_admin_cap(freeze_cap, freeze_admin.destroy_some());
+    } else {
+        capability_vault::store_cap_init(&mut builder.nodes[parent].vault, freeze_cap);
+    };
+    lifecycle_ops::emit_configured_subou_events(parent_id, subou_id, control_id, &overrides);
 
     builder
         .nodes
@@ -225,7 +235,9 @@ fun index_of(builder: &OrgBuilder, ou_id: ID): u64 {
 /// Officers SubOU CapabilityVault → SubOUControl for Members SubOU
 ///
 /// The top OU's FreezeAdminCap goes to the transaction sender; the SubOUs'
-/// caps go to `officer_freeze_admin` and `member_freeze_admin`.
+/// caps go to `officer_freeze_admin` and `member_freeze_admin`. Each SubOU
+/// emits SubOUCreated and SubOUConfigured, as a CreateConfiguredSubOU vote
+/// would.
 ///
 /// Returns (top_ou_id, officer_ou_id, member_ou_id).
 public fun create_org_configured(
@@ -302,6 +314,19 @@ public fun create_org_configured(
     // Transfer SubOU freeze caps to their respective admins.
     emergency::transfer_admin_cap(officer_freeze_cap, officer_freeze_admin);
     emergency::transfer_admin_cap(member_freeze_cap, member_freeze_admin);
+
+    lifecycle_ops::emit_configured_subou_events(
+        top_ou_id,
+        officer_ou_id,
+        officer_ctrl_id,
+        &officer_overrides,
+    );
+    lifecycle_ops::emit_configured_subou_events(
+        officer_ou_id,
+        member_ou_id,
+        member_ctrl_id,
+        &member_overrides,
+    );
 
     (top_ou_id, officer_ou_id, member_ou_id)
 }

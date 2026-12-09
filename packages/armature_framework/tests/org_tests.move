@@ -5,24 +5,28 @@
 module armature::org_tests;
 
 use armature::add_member::AddMember;
+use armature::board_voting;
 use armature::capability_vault::{CapabilityVault, SubOUControl};
 use armature::composite_payload::CompositePayload;
 use armature::create_subou::CreateSubOU;
 use armature::disable_proposal_type::DisableProposalType;
-use armature::emergency::FreezeAdminCap;
+use armature::emergency::{EmergencyFreeze, FreezeAdminCap};
 use armature::enable_proposal_type::EnableProposalType;
 use armature::governance;
+use armature::lifecycle_ops;
 use armature::org;
 use armature::ou::{Self, OU};
 use armature::proposal::{Self, ProposalConfig};
 use armature::set_board::SetBoard;
 use armature::set_staked_params::SetStakedParams;
 use armature::spawn_ou::SpawnOU;
-use armature::spin_out_subou::SpinOutSubOU;
+use armature::spin_out_subou::{Self, SpinOutSubOU};
 use armature::tribe;
 use armature::update_metadata::UpdateMetadata;
 use armature::update_proposal_config::UpdateProposalConfig;
 use std::string;
+use sui::clock;
+use sui::event;
 use sui::sui::SUI;
 use sui::test_scenario::{Self as ts, Scenario};
 
@@ -386,7 +390,7 @@ fun add(
         string::utf8(name),
         string::utf8(b""),
         overrides,
-        SUBOU_ADMIN,
+        option::some(SUBOU_ADMIN),
         sc.ctx(),
     )
 }
@@ -674,5 +678,150 @@ fun builder_staked_top_overrides_meet_staked_floors() {
         sc.ctx(),
     );
     b.finish();
+    sc.end();
+}
+
+/// The SubOUControl ID that SubOU `subou` names as its controller.
+fun control_of(sc: &mut Scenario, subou: ID): ID {
+    sc.next_tx(CREATOR);
+    let ou = sc.take_shared_by_id<OU>(subou);
+    let id = *ou.controller_cap_id().borrow();
+    ts::return_shared(ou);
+    id
+}
+
+#[test]
+fun builder_emits_the_subou_events_a_vote_would() {
+    let mut sc = ts::begin(CREATOR);
+    let charter = proposal::new_config(1, 5_000, 0, DAY, 0, 0);
+    let (mut b, top) = begin_board(&mut sc, vector[]);
+    let dev = add(
+        &mut sc,
+        &mut b,
+        top,
+        b"Developers",
+        vector[OFFICER_A],
+        vector[ou::new_type_init<UpdateMetadata>(b"CharterUpdate".to_ascii_string(), charter)],
+    );
+    let ops = add(&mut sc, &mut b, dev, b"Ops", vector[MEMBER_A], vector[]);
+    b.finish();
+    let created = event::events_by_type<lifecycle_ops::SubOUCreated>();
+    let configured = event::events_by_type<lifecycle_ops::SubOUConfigured>();
+
+    let dev_ctrl = control_of(&mut sc, dev);
+    let ops_ctrl = control_of(&mut sc, ops);
+    assert!(
+        created == vector[
+            lifecycle_ops::new_subou_created_for_testing(top, dev, dev_ctrl),
+            lifecycle_ops::new_subou_created_for_testing(dev, ops, ops_ctrl),
+        ],
+    );
+    assert!(
+        configured == vector[
+            lifecycle_ops::new_subou_configured_for_testing(
+                top,
+                dev,
+                vector[ou::type_name_of<UpdateMetadata>().into_string()],
+            ),
+            lifecycle_ops::new_subou_configured_for_testing(dev, ops, vector[]),
+        ],
+    );
+    sc.end();
+}
+
+#[test]
+fun fixed_shapes_emit_the_subou_events_a_vote_would() {
+    let mut sc = ts::begin(CREATOR);
+    let (top, officers, members) = create_tribe(&mut sc);
+    let created = event::events_by_type<lifecycle_ops::SubOUCreated>();
+    let configured = event::events_by_type<lifecycle_ops::SubOUConfigured>();
+
+    let officers_ctrl = control_of(&mut sc, officers);
+    let members_ctrl = control_of(&mut sc, members);
+    assert!(
+        created == vector[
+            lifecycle_ops::new_subou_created_for_testing(top, officers, officers_ctrl),
+            lifecycle_ops::new_subou_created_for_testing(officers, members, members_ctrl),
+        ],
+    );
+    assert!(
+        configured == vector[
+            lifecycle_ops::new_subou_configured_for_testing(top, officers, vector[]),
+            lifecycle_ops::new_subou_configured_for_testing(officers, members, vector[]),
+        ],
+    );
+    sc.end();
+}
+
+#[test]
+/// With no freeze admin, a SubOU's FreezeAdminCap goes into its parent's
+/// vault, as a CreateConfiguredSubOU vote stores it, so the parent can later
+/// spin the SubOU out.
+fun builder_vaults_a_subou_freeze_cap_so_it_can_be_spun_out() {
+    let mut sc = ts::begin(CREATOR);
+    let (mut b, top) = begin_board(&mut sc, vector[spin_out_init()]);
+    let dev = b.add_subou(
+        top,
+        vector[OFFICER_A],
+        string::utf8(b"Developers"),
+        string::utf8(b""),
+        vector[],
+        option::none(),
+        sc.ctx(),
+    );
+    b.add_subou(
+        dev,
+        vector[MEMBER_A],
+        string::utf8(b"Ops"),
+        string::utf8(b""),
+        vector[],
+        option::none(),
+        sc.ctx(),
+    );
+    b.finish();
+    assert!(freeze_caps_of(&mut sc, SUBOU_ADMIN).is_empty());
+    assert!(freeze_caps_of(&mut sc, CREATOR).is_empty());
+
+    sc.next_tx(CREATOR);
+    let clock = clock::create_for_testing(sc.ctx());
+    let mut top_ou = sc.take_shared_by_id<OU>(top);
+    let freeze = sc.take_shared_by_id<EmergencyFreeze>(top_ou.emergency_freeze_id());
+    let mut top_vault = sc.take_shared_by_id<CapabilityVault>(top_ou.capability_vault_id());
+    let mut dev_ou = sc.take_shared_by_id<OU>(dev);
+    let mut dev_vault = sc.take_shared_by_id<CapabilityVault>(dev_ou.capability_vault_id());
+    // Each cap sits in its own parent's vault: Developers' in the top OU's,
+    // Ops' in Developers'.
+    let dev_cap = top_vault.ids_for_type<FreezeAdminCap>();
+    assert!(dev_cap.length() == 1);
+    assert!(dev_vault.ids_for_type<FreezeAdminCap>().length() == 1);
+
+    let control = *dev_ou.controller_cap_id().borrow();
+    let cfg = proposal::new_config(5_000, 8_000, 0, WEEK, 0, 0);
+    let ticket = board_voting::submit_vote_execute<SpinOutSubOU>(
+        &mut top_ou,
+        option::none(),
+        spin_out_subou::new(dev, control, dev_cap[0], cfg, cfg, cfg),
+        &freeze,
+        &clock,
+        sc.ctx(),
+    );
+    lifecycle_ops::execute_spin_out_subou(
+        &mut top_vault,
+        &mut dev_vault,
+        &mut dev_ou,
+        ticket,
+        sc.ctx(),
+    );
+    assert!(dev_ou.controller_cap_id().is_none());
+    assert!(top_vault.ids_for_type<FreezeAdminCap>().is_empty());
+    assert!(dev_vault.contains(dev_cap[0]));
+    assert!(dev_vault.ids_for_type<FreezeAdminCap>().length() == 2);
+
+    ts::return_shared(dev_vault);
+    ts::return_shared(dev_ou);
+    ts::return_shared(top_vault);
+    ts::return_shared(freeze);
+    ts::return_shared(top_ou);
+    clock.destroy_for_testing();
     sc.end();
 }

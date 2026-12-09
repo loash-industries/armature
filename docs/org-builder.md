@@ -18,7 +18,7 @@ OU must be added before anything names it.
 | Call | What it does |
 |---|---|
 | `org::begin(gov, name, uri, overrides, freeze_admin): (OrgBuilder, ID)` | Creates the top OU, Board or Staked, with `overrides` over its default slots. Its FreezeAdminCap goes to `freeze_admin`. Returns the builder and the top OU's ID. |
-| `builder.add_subou(parent_id, board, name, uri, overrides, freeze_admin): ID` | Creates a Board SubOU under `parent_id`, which may be the top OU or any SubOU already added. Its SubOUControl goes into the parent's vault and its FreezeAdminCap to `freeze_admin`. Returns its ID. |
+| `builder.add_subou(parent_id, board, name, uri, overrides, freeze_admin): ID` | Creates a Board SubOU under `parent_id`, which may be the top OU or any SubOU already added. Its SubOUControl goes into the parent's vault. Its FreezeAdminCap goes to the `freeze_admin` address, or into the parent's vault when `freeze_admin` is none. Emits SubOUCreated and SubOUConfigured. Returns its ID. |
 | `builder.disable_type<T>(ou_id)` | Removes type `T` from an OU in the builder, as a DisableProposalType vote would straight after creation. |
 | `builder.pin_to_subous<T>(ou_id, subou_ids)` | Sets the `borrow_ids` of type `T` on `ou_id` to the SubOUControls of `subou_ids`, which must be its direct SubOUs. A request of `T` from that OU can then reach only those SubOUs. |
 | `builder.top_id(): ID` | The top OU's ID. |
@@ -64,6 +64,14 @@ overrides, disabled types, pins, and freeze admin.
   DisableBypassType, TransferFreezeAdmin, and UnfreezeProposalType) can never
   be disabled, so no OU can lock itself out of its own governance. A disabled
   type can be turned back on later with EnableProposalType.
+- A SubOU's FreezeAdminCap can go to an address or stay in its parent's
+  vault. An address can halt the SubOU's proposal types for up to a week. In
+  the parent's vault the cap is held as a CreateConfiguredSubOU vote holds it,
+  and the parent can later spin the SubOU out, since SpinOutSubOU takes the
+  cap from there. No built-in proposal type moves a cap from an address into
+  the vault afterwards, so a SubOU that may be spun out should keep its cap in
+  the vault from the start. No built-in type uses a vaulted cap to freeze the
+  SubOU.
 - `pin_to_subous` works on types whose borrow scope holds SubOUControl, such as
   PauseSubOUExecution or ReclaimCapFromSubOU, so a parent with several SubOUs
   can act on some of them with one type and not the others.
@@ -76,7 +84,30 @@ overrides, disabled types, pins, and freeze admin.
   CreateConfiguredSubOU, SpawnOU, SpinOutSubOU, and the bypass meta-types),
   whether by override or later by vote. A SubOU's own SubOUs exist only if the
   builder makes them.
-- Each SubOU is controlled by its parent's vault, exactly as a
-  CreateConfiguredSubOU proposal would have made it. The parent still needs
-  controller types enabled (for example from `tribe_setup`) to act on it.
+- Each SubOU is controlled by its parent's vault, as a
+  CreateConfiguredSubOU proposal would have made it. The fixed shapes
+  (`create_org_configured`, `tribe::create_tribe`) and
+  `tribe::create_wired_subou` always send a SubOU's FreezeAdminCap to an
+  address, so their SubOUs cannot be spun out.
+- The parent still needs controller types enabled (for example from
+  `tribe_setup`) to act on its SubOUs.
 - All OUs start at the framework's current version floor.
+
+## Events
+
+Each OU emits what every new OU emits: OUCreated, then OUBoardInitialized or
+OUStakedInitialized, then a TypeSlotAdded for each default slot and each
+override that adds a type, and a TypeSlotConfigUpdated for each override that
+reconfigures one. Each SubOU then emits SubOUCreated and SubOUConfigured, the
+pair a CreateConfiguredSubOU vote emits, so an indexer links it to its parent
+the same way however it was made. `disable_type` emits TypeSlotRemoved and
+`pin_to_subous` emits TypeSlotConfigUpdated, as the votes they stand in for
+would. `create_org_configured` and `tribe::create_wired_subou` emit the same
+SubOU pair.
+
+## Size
+
+With default slots an OU costs 16 events, and each override one more. Sui
+allows 1,024 events in a transaction, so one builder transaction holds about
+60 OUs, fewer when they carry many overrides. A larger organization can be
+built in one transaction and extended by vote.

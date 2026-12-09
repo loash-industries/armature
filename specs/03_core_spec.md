@@ -629,8 +629,8 @@ All state-changing operations emit events for indexer consumption. Proposals exe
 | `CompositeSubmitted` | `composite::submit_composite` | `frame_id`, `ou_id`, `step_count`, `proposer` |
 | `BoardUpdated` | `board_ops` (SetBoard) | `ou_id`, `added`, `removed` |
 | `MemberAdded` / `MemberRemoved` / `MembersBatchAdded` / `MembersBatchRemoved` | `member_ops` | `ou_id`, member(s); batch add reports `added` and `skipped` |
-| `SubOUCreated` | `lifecycle_ops` (CreateSubOU, CreateConfiguredSubOU) | `controller_ou_id`, `subou_id`, `control_cap_id` |
-| `SubOUConfigured` | `lifecycle_ops` (CreateConfiguredSubOU) | `controller_ou_id`, `subou_id`, `type_names` |
+| `SubOUCreated` | `lifecycle_ops` (CreateSubOU, CreateConfiguredSubOU); also `org::add_subou`, `org::create_org_configured`, `tribe::create_wired_subou` | `controller_ou_id`, `subou_id`, `control_cap_id` |
+| `SubOUConfigured` | `lifecycle_ops` (CreateConfiguredSubOU); also `org::add_subou`, `org::create_org_configured`, `tribe::create_wired_subou` | `controller_ou_id`, `subou_id`, `type_names` |
 | `SubOUSpunOut` | `lifecycle_ops` (SpinOutSubOU) | `controller_ou_id`, `subou_id` |
 | `SuccessorOUSpawned` | `lifecycle_ops` (SpawnOU) | `origin_ou_id`, `successor_ou_id` |
 | `AssetsTransferInitiated` | `lifecycle_ops` (TransferAssets) | `ou_id`, `target_ou_id`, `coin_count`, `cap_count` |
