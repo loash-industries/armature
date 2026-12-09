@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-09 — add configured org creation with sub-OUs and currency deny-list proposal types
+
+- Added `org::create_configured_with_subous` in `packages/armature_framework/sources/org.move`, which creates a top OU (board or staked governance) plus board-governed sub-OUs in one transaction: each sub-OU's `SubOUControl` is stored in the top OU's vault, the top `FreezeAdminCap` goes to the sender, and each sub-OU's `FreezeAdminCap` goes to a chosen `subou_freeze_admin`. This lets a staked OU gain sub-OUs immediately instead of waiting for a long post-creation vote.
+- Added six deny-list proposal types in `armature_proposals` currency (`AdoptDenyCap`, `DenyAddresses`, `UndenyAddresses`, `PauseCoin`, `UnpauseCoin`, and `ReturnDenyCap`) with handlers in `packages/armature_proposals/sources/currency/deny_list_ops.move` operating over a vault-held `DenyCapV2<T>` and Sui's `DenyList`, plus `type_permissions` entries, tests, and updates to `docs/proposal-types.md`, `docs/staked-governance.md`, and `specs/03_core_spec.md`.
+
 ## 2026-12-08 — document the rationale behind bypass_forbidden_scope in external_execution
 
 - Added comments in `packages/armature_framework/sources/external_execution.move` and expanded `docs/proposal-types.md` explaining why `bypass_forbidden_scope` holds only `UpgradeCap` and `SubOUControl`: these are the two caps that can rewrite or escape the framework's own rules, so they are banned from bypass. Other vault-held caps (`FreezeAdminCap`, `TreasuryCap<T>`, world `OwnerCap`s) act within the rules and are deliberately left to each OU's 80% vote, optionally pinned with `borrow_ids`; such a bypass is only as safe as the extension's `Permit<P>` rule. Comment and docs only; no code change.

@@ -1,5 +1,6 @@
 /// Public constructors for an organisation: one top-level OU, optionally with
-/// an Officers SubOU and a Members SubOU wired under it.
+/// an Officers SubOU and a Members SubOU wired under it, or with any number of
+/// SubOUs it controls directly.
 ///
 /// The top OU's governance is whatever `GovernanceTypeInit` the caller passes:
 /// Board (`governance::init_board`) or Staked (`governance::init_staked<T>`).
@@ -17,7 +18,7 @@ module armature::org;
 use armature::capability_vault;
 use armature::emergency;
 use armature::governance::{Self, GovernanceTypeInit};
-use armature::ou::{Self, ProposalTypeInit};
+use armature::ou::{Self, CreateConfiguredSubOU, ProposalTypeInit};
 use armature::version;
 use std::string::String;
 
@@ -43,6 +44,68 @@ public fun create_configured(
     );
     capability_vault::share(vault);
     ou_id
+}
+
+/// Create a top OU governed by `gov` and, for each entry of `subous`, a Board
+/// SubOU the top OU controls directly, and share everything.
+///
+/// Each SubOU is the one a passed CreateConfiguredSubOU proposal with that
+/// payload would make: its board, name, metadata and overrides come from the
+/// payload, its overrides pass the SubOU construction checks
+/// (`EBlockedProposalType`, the config floors), and its SubOUControl goes into
+/// the top OU's vault. Here no proposal is needed, so this is how a staked top
+/// OU gets SubOUs without a vote, and how a Board top OU gets them in the same
+/// transaction that creates it.
+///
+/// The top OU's FreezeAdminCap goes to the transaction sender (as in
+/// `create_configured`); every SubOU's FreezeAdminCap goes to
+/// `subou_freeze_admin`. A CreateConfiguredSubOU proposal instead keeps the
+/// SubOU's cap in the parent's vault; here an address holds it, so an
+/// emergency freeze on a SubOU does not wait for the top OU's vote.
+///
+/// Returns the top OU's ID and the SubOUs' IDs, in `subous` order.
+public fun create_configured_with_subous(
+    gov: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    overrides: vector<ProposalTypeInit>,
+    subous: vector<CreateConfiguredSubOU>,
+    subou_freeze_admin: address,
+    ctx: &mut TxContext,
+): (ID, vector<ID>) {
+    // Create the top OU; vault returned un-shared so we can wire the controls.
+    let (top_ou_id, mut top_vault) = ou::create_returning_vault_configured(
+        gov,
+        name,
+        metadata_uri,
+        overrides,
+        version::min_supported(),
+        ctx,
+    );
+
+    let mut subou_ids = vector[];
+    subous.do!(|spec| {
+        let (subou, freeze_cap) = ou::create_subou_configured(
+            &governance::init_board(*spec.ccs_initial_board()),
+            *spec.ccs_name(),
+            *spec.ccs_metadata_uri(),
+            *spec.ccs_overrides(),
+            ctx,
+        );
+        let subou_id = object::id(&subou);
+
+        // Top OU controls the SubOU.
+        let ctrl = capability_vault::new_subou_control(subou_id, ctx);
+        let ctrl_id = object::id(&ctrl);
+        capability_vault::store_cap_init(&mut top_vault, ctrl);
+        ou::share_subou(subou, ctrl_id);
+
+        emergency::transfer_admin_cap(freeze_cap, subou_freeze_admin);
+        subou_ids.push_back(subou_id);
+    });
+
+    capability_vault::share(top_vault);
+    (top_ou_id, subou_ids)
 }
 
 /// Create a top OU governed by `top_gov` with a Board Officers SubOU and a

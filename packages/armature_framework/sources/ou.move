@@ -555,8 +555,8 @@ public(package) fun create_subou_returning_vault(
 /// SubOU's default slots.
 ///
 /// Framework-only, like `share_subou`: outside the framework a SubOU can only
-/// be made through CreateSubOU, CreateConfiguredSubOU or
-/// `tribe::create_wired_subou`, which bind its
+/// be made through CreateSubOU, CreateConfiguredSubOU,
+/// `tribe::create_wired_subou` or the `org` constructors, which bind its
 /// controller. Tests outside the package use `create_subou_for_testing`.
 public(package) fun create_subou(
     gov_init: &GovernanceTypeInit,
@@ -623,8 +623,8 @@ public(package) fun create_subou_configured_with_floor(
 /// already-shared object by value as long as it re-shares it, so anyone could
 /// pass a live OU and overwrite its `controller_cap_id`: marking a root OU as
 /// controlled for good, or moving a SubOU's pointer off its bound control
-/// (ARMATURE-45). Its callers (`tribe`, `lifecycle_ops`) pass only OUs they
-/// have just created.
+/// (ARMATURE-45). Its callers (`org`, `tribe`, `lifecycle_ops`) pass only OUs
+/// they have just created.
 #[allow(lint(custom_state_change, share_owned))]
 public(package) fun share_subou(mut ou: OU, controller_cap_id: ID) {
     ou.controller_cap_id = option::some(controller_cap_id);

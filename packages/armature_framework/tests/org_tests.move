@@ -7,6 +7,7 @@ module armature::org_tests;
 use armature::add_member::AddMember;
 use armature::capability_vault::{CapabilityVault, SubOUControl};
 use armature::create_subou::CreateSubOU;
+use armature::emergency::FreezeAdminCap;
 use armature::enable_proposal_type::EnableProposalType;
 use armature::governance;
 use armature::org;
@@ -311,6 +312,216 @@ fun staked_org_top_overrides_meet_staked_floors() {
         ],
         vector[],
         vector[],
+        sc.ctx(),
+    );
+    sc.end();
+}
+
+// === create_configured_with_subous ===
+
+const SUBOU_ADMIN: address = @0x12;
+
+/// Every SubOU `owner`'s vault controls, in no particular order.
+fun controlled_subous(sc: &mut Scenario, owner: ID): vector<ID> {
+    sc.next_tx(CREATOR);
+    let ou = sc.take_shared_by_id<OU>(owner);
+    let vault_id = ou.capability_vault_id();
+    ts::return_shared(ou);
+    let mut vault = sc.take_shared_by_id<CapabilityVault>(vault_id);
+    let ids = vault.ids_for_type<SubOUControl>();
+    let req = proposal::new_execution_request_for_testing<TestProposal>(
+        vault.ou_id(),
+        object::id_from_address(@0xBEEF),
+    ).with_borrow_scope_for_testing(vector[std::type_name::with_defining_ids<SubOUControl>()]);
+    let mut subous = vector[];
+    ids.do!(|id| {
+        let (ctrl, loan) = vault.loan_cap<SubOUControl, TestProposal>(id, &req);
+        subous.push_back(ctrl.subou_id());
+        vault.return_cap(ctrl, loan);
+    });
+    proposal::consume(req);
+    ts::return_shared(vault);
+    subous
+}
+
+/// The OUs whose FreezeAdminCaps `holder` owns.
+fun freeze_caps_of(sc: &mut Scenario, holder: address): vector<ID> {
+    sc.next_tx(holder);
+    let mut ous = vector[];
+    ts::ids_for_address<FreezeAdminCap>(holder).do!(|id| {
+        let cap = sc.take_from_address_by_id<FreezeAdminCap>(holder, id);
+        ous.push_back(cap.admin_cap_ou_id());
+        ts::return_to_address(holder, cap);
+    });
+    ous
+}
+
+fun subou_spec(
+    name: vector<u8>,
+    board: vector<address>,
+    overrides: vector<ou::ProposalTypeInit>,
+): ou::CreateConfiguredSubOU {
+    ou::new_create_configured_subou(
+        string::utf8(name),
+        board,
+        string::utf8(b""),
+        overrides,
+    )
+}
+
+fun create_with_subous(
+    sc: &mut Scenario,
+    gov: &governance::GovernanceTypeInit,
+    subous: vector<ou::CreateConfiguredSubOU>,
+): (ID, vector<ID>) {
+    sc.next_tx(CREATOR);
+    org::create_configured_with_subous(
+        gov,
+        string::utf8(b"Top"),
+        string::utf8(b"top"),
+        vector[],
+        subous,
+        SUBOU_ADMIN,
+        sc.ctx(),
+    )
+}
+
+#[test]
+fun with_subous_top_controls_each_subou() {
+    let mut sc = ts::begin(CREATOR);
+    let charter = proposal::new_config(1, 5_000, 0, DAY, 0, 0);
+    let (top, subous) = create_with_subous(
+        &mut sc,
+        &governance::init_board(vector[CREATOR, TOP_MEMBER]),
+        vector[
+            subou_spec(
+                b"Developers",
+                vector[OFFICER_A, OFFICER_B],
+                vector[
+                    ou::new_type_init<UpdateMetadata>(b"CharterUpdate".to_ascii_string(), charter),
+                ],
+            ),
+            subou_spec(b"Currency", vector[MEMBER_A], vector[]),
+        ],
+    );
+    assert!(subous.length() == 2);
+
+    // Both SubOUs hang directly off the top OU's vault.
+    let controlled = controlled_subous(&mut sc, top);
+    assert!(controlled.length() == 2);
+    assert!(controlled.contains(&subous[0]) && controlled.contains(&subous[1]));
+
+    sc.next_tx(CREATOR);
+    {
+        let top_ou = sc.take_shared_by_id<OU>(top);
+        let dev = sc.take_shared_by_id<OU>(subous[0]);
+        let cur = sc.take_shared_by_id<OU>(subous[1]);
+        assert!(top_ou.controller_cap_id().is_none());
+        assert!(top_ou.governance().member_count() == 2);
+        // In `subous` order, each with its own board and overrides.
+        assert!(dev.is_governance_member(OFFICER_A) && dev.is_governance_member(OFFICER_B));
+        assert!(!dev.is_governance_member(CREATOR));
+        assert!(dev.type_config<UpdateMetadata>().quorum() == 1);
+        assert!(cur.governance().member_count() == 1 && cur.is_governance_member(MEMBER_A));
+        assert!(cur.type_config<UpdateMetadata>().quorum() != 1);
+        // SubOU defaults: no hierarchy types.
+        assert!(!dev.is_type_enabled<CreateSubOU>() && !dev.is_type_enabled<SpawnOU>());
+        assert!(dev.controller_cap_id().is_some() && cur.controller_cap_id().is_some());
+        assert!(dev.controller_cap_id() != cur.controller_cap_id());
+        ts::return_shared(top_ou);
+        ts::return_shared(dev);
+        ts::return_shared(cur);
+    };
+
+    // The sender holds the top OU's freeze cap; SUBOU_ADMIN holds the SubOUs'.
+    assert!(freeze_caps_of(&mut sc, CREATOR) == vector[top]);
+    let sub_caps = freeze_caps_of(&mut sc, SUBOU_ADMIN);
+    assert!(sub_caps.length() == 2);
+    assert!(sub_caps.contains(&subous[0]) && sub_caps.contains(&subous[1]));
+    sc.end();
+}
+
+#[test]
+fun with_subous_staked_top_gets_board_subous() {
+    let mut sc = ts::begin(CREATOR);
+    let (top, subous) = create_with_subous(
+        &mut sc,
+        &staked_init(),
+        vector[subou_spec(b"Developers", vector[OFFICER_A], vector[])],
+    );
+    assert!(controlled_subous(&mut sc, top) == subous);
+    sc.next_tx(CREATOR);
+    let top_ou = sc.take_shared_by_id<OU>(top);
+    let dev = sc.take_shared_by_id<OU>(subous[0]);
+    assert!(top_ou.is_staked() && top_ou.governance().staked_scope() == top);
+    assert!(!dev.is_staked() && dev.is_governance_member(OFFICER_A));
+    ts::return_shared(top_ou);
+    ts::return_shared(dev);
+    sc.end();
+}
+
+#[test]
+fun with_no_subous_matches_create_configured() {
+    let mut sc = ts::begin(CREATOR);
+    let gov = governance::init_board(vector[CREATOR, TOP_MEMBER]);
+    let (top, subous) = create_with_subous(&mut sc, &gov, vector[]);
+    assert!(subous.is_empty());
+    assert!(controlled_subous(&mut sc, top).is_empty());
+    sc.next_tx(CREATOR);
+    let single = org::create_configured(
+        &gov,
+        string::utf8(b"Single"),
+        string::utf8(b""),
+        vector[],
+        sc.ctx(),
+    );
+    sc.next_tx(CREATOR);
+    let a = sc.take_shared_by_id<OU>(top);
+    let b = sc.take_shared_by_id<OU>(single);
+    assert_same_slots(&a, &b);
+    ts::return_shared(a);
+    ts::return_shared(b);
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = ou::EBlockedProposalType)]
+fun with_subous_refuses_a_blocked_type_on_a_subou() {
+    let mut sc = ts::begin(CREATOR);
+    create_with_subous(
+        &mut sc,
+        &governance::init_board(vector[CREATOR]),
+        vector[
+            subou_spec(
+                b"Developers",
+                vector[OFFICER_A],
+                vector[
+                    ou::new_type_init<CreateSubOU>(
+                        b"CreateSubOU".to_ascii_string(),
+                        proposal::new_config(5_000, 8_000, 0, WEEK, 0, 0),
+                    ),
+                ],
+            ),
+        ],
+    );
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = ou::EStakedAdminFloor)]
+fun with_subous_staked_top_overrides_meet_staked_floors() {
+    let mut sc = ts::begin(CREATOR);
+    sc.next_tx(CREATOR);
+    org::create_configured_with_subous(
+        &staked_init(),
+        string::utf8(b"Top"),
+        string::utf8(b""),
+        vector[
+            ou::new_type_init<EnableProposalType>(
+                b"EnableProposalType".to_ascii_string(),
+                proposal::new_config(1_000, 8_000, 0, WEEK, 2 * DAY, 0),
+            ),
+        ],
+        vector[subou_spec(b"Developers", vector[OFFICER_A], vector[])],
+        SUBOU_ADMIN,
         sc.ctx(),
     );
     sc.end();

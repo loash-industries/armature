@@ -105,6 +105,26 @@ Extract the `TreasuryCap<T>` from the OU's `CapabilityVault` and transfer it to 
 
 **Bits:** `type_permissions::return_currency_cap()` = `VAULT_EXTRACT`. **Floor:** 80%.
 
+### `AdoptDenyCap<T>`
+Take custody of a regulated coin's `DenyCapV2<T>`, so the OU manages the coin's deny list (blocklist) and global pause. Like `AdoptCurrency`, the cap is passed by value in the execution PTB and the payload names only the coin: a coin has one `DenyCapV2`, made with its currency. Vote-gated. Emits `DenyCapAdopted`.
+
+**Bits:** `type_permissions::adopt_deny_cap()` = `VAULT_STORE`. **Floor:** none.
+
+### `DenyAddresses<T>` / `UndenyAddresses<T>`
+Add addresses to, or remove them from, `Coin<T>`'s deny list (`coin::deny_list_v2_add` / `deny_list_v2_remove` on the shared `DenyList` at `0x403`). A denied address cannot use `Coin<T>` as a transaction input at once, and cannot receive it from the next epoch; removal reverses both on the same schedule. The payload names the vault's `deny_cap_id` and 1 to 100 addresses (`deny_addresses::ENoAddresses`, `ETooManyAddresses` at construction). Repeating an address, or removing one never denied, changes nothing. Two types, so blocking and unblocking can have different approval rules. The handler aborts unless the ID names a `DenyCapV2<T>` in this OU's vault (`deny_list_ops::ECapNotInVault`, `ECapTypeMismatch`, `EVaultOUMismatch`). Emits `AddressesDenied` / `AddressesUndenied`.
+
+**Bits:** `type_permissions::deny_list()` = `VAULT_BORROW`, scoped to `DenyCapV2<T>` (`type_permissions::deny_cap_scope<T>()`). **Floor:** 80%.
+
+### `PauseCoin<T>` / `UnpauseCoin<T>`
+Turn `Coin<T>`'s global pause on or off (`coin::deny_list_v2_enable_global_pause` / `disable_global_pause`): while on, no address can use the coin as an input, and from the next epoch none can receive it. Aborts with `coin::EGlobalPauseNotAllowed` if the coin's `DenyCapV2` was made without `allow_global_pause`. Two types, like `PauseSubOUExecution`, so a pause can be fast and an unpause slower. Emits `CoinPaused` / `CoinUnpaused`.
+
+**Bits:** `type_permissions::deny_list()` = `VAULT_BORROW`, scoped to `DenyCapV2<T>`. **Floor:** 80%.
+
+### `ReturnDenyCap<T>`
+Extract the `DenyCapV2<T>` from the vault and transfer it to a recipient, ending the OU's control of the deny list and pause. Symmetric to `AdoptDenyCap`. Emits `DenyCapReturned`.
+
+**Bits:** `type_permissions::return_deny_cap()` = `VAULT_EXTRACT`. **Floor:** 80%.
+
 ---
 
 ## Security
