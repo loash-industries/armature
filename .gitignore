@@ -12,6 +12,7 @@ Cargo.lock
 # Move
 packages/armature_framework/build/
 packages/armature_proposals/build/
+packages/armature_token/build/
 packages/**/Move.lock
 packages/**/.ephemeral.toml
 packages/armature_packages/build/
