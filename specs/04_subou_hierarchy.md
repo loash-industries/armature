@@ -61,7 +61,7 @@ Other creation paths:
 - `tribe::create_wired_subou<P>(board, name, metadata_uri, freeze_admin, parent_vault, &req, overrides, ctx)` creates one SubOU under an existing parent from inside a handler. The parent's request must carry `VAULT_STORE + VAULT_EXTRACT`. The `FreezeAdminCap` goes to `freeze_admin`.
 - `org::begin` / `add_subou` / `finish` (`OrgBuilder`) build a top OU with any tree of SubOUs in one transaction. Each SubOU's `SubOUControl` goes into its parent's vault. Its `FreezeAdminCap` goes to the address the caller names or, when none is named, into the parent's vault, as a vote stores it. See `docs/org-builder.md`.
 
-Every path emits `SubOUCreated` and, except `CreateSubOU`, `SubOUConfigured`. `SpinOutSubOU` extracts the SubOU's `FreezeAdminCap` from the parent's vault, so it can spin out only SubOUs made by a vote or by the builder with no freeze admin. The tribe paths send the cap to an address, so their SubOUs cannot be spun out.
+Every path emits `SubOUCreated` and, except `CreateSubOU`, `SubOUConfigured`. `SpinOutSubOU` extracts the SubOU's `FreezeAdminCap` from the parent's vault, so it can spin out only SubOUs made by a vote or by the builder with no freeze admin. When the cap went to an address, as on the tribe paths, the SubOU can be spun out only after the parent adopts the cap: an `AdoptCap` vote that the holder executes with `vault_ops::execute_adopt_cap<FreezeAdminCap>` stores it in the parent's vault.
 
 Creation-time overrides that name a SubOU-blocked type abort with `EBlockedProposalType`.
 
