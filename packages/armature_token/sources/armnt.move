@@ -1,4 +1,6 @@
-/// The Armature Network Token (ARMNT).
+/// The Armature Network Token (ARMNT), the governance token of the Armature
+/// Network. The network is run by a staked OU (`governance::init_staked<ARMNT>`):
+/// holders stake ARMNT behind a delegate, and delegates vote with that weight.
 ///
 /// Publishing creates the currency in Sui's coin registry and hands the
 /// publisher two caps:
@@ -28,7 +30,7 @@ const DECIMALS: u8 = 9;
 const SYMBOL: vector<u8> = b"ARMNT";
 const NAME: vector<u8> = b"Armature Network Token";
 const DESCRIPTION: vector<u8> =
-    b"The Armature Network Token. Its supply is managed by Armature governance, which can mint and burn by vote.";
+    b"ARMNT is the governance token of the Armature Network, the on-chain framework for running organizations on Sui. Holders stake ARMNT behind a delegate, and delegates propose and vote with that weight on how the network is run: upgrades to the Armature packages, spending from the network treasury, and how much ARMNT is minted or burned.";
 const ICON_URL: vector<u8> = b"https://armature.network/icons/favicon.svg";
 
 /// One-time witness, and the coin's type: `armature_token::armnt::ARMNT`.

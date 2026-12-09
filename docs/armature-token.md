@@ -5,6 +5,23 @@
 icon is `https://armature.network/icons/favicon.svg`, the same mark the
 Armature site uses.
 
+ARMNT is the governance token of the Armature Network. The network is run by a
+staked OU (`governance::init_staked<ARMNT>`, see
+[staked-governance.md](staked-governance.md)): holders stake ARMNT behind a
+delegate, and delegates propose and vote with that weight on how the network is
+run, including upgrades to the Armature packages, spending from the network
+treasury, and how much ARMNT is minted or burned.
+
+The description stored on chain, which wallets and explorers show, reads:
+
+> ARMNT is the governance token of the Armature Network, the on-chain framework
+> for running organizations on Sui. Holders stake ARMNT behind a delegate, and
+> delegates propose and vote with that weight on how the network is run:
+> upgrades to the Armature packages, spending from the network treasury, and
+> how much ARMNT is minted or burned.
+
+The holder of the `MetadataCap` can change it after publishing.
+
 The package holds nothing but `init`. It depends on nothing in Armature and
 nothing in Armature depends on it. An Organizational Unit (OU) manages the coin
 with the currency proposal types in `armature_proposals`, the same way it would
