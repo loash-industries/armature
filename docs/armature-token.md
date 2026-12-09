@@ -72,3 +72,23 @@ Once the OU holds the `TreasuryCap`:
 - `BurnCoin<ARMNT>` burns from the OU's treasury. Anyone can deposit into
   that treasury, so returning coins to be burned needs no permission.
 - `ReturnCurrencyCap<ARMNT>` hands the `TreasuryCap` back out of the OU.
+
+## Deployments
+
+Testnet (`testnet_stillness`, chain `4c78adac`), published 2026-12-09 from
+commit 3fa2338. `finalize_registration` has been called.
+
+| Object | ID |
+|---|---|
+| Package | `0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063` |
+| Coin type | `0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063::armnt::ARMNT` |
+| `Currency<ARMNT>` (shared, in the coin registry) | `0x0ddfcf3d68d9071e94d207203eff08bda970b923efc18ce92d6a14aa19426f2a` |
+| `TreasuryCap<ARMNT>` | `0x52db3b341e2968adcabf199cbc88778011e4aa6016273f772c1d316742b82bfe` |
+| `MetadataCap<ARMNT>` | `0x1bd95446428288befb208ebac1b4f53c163a92d60a9147fbee9bd98024edcc0f` |
+| `UpgradeCap` | `0x661ebaa969d50ed4faa5c4ba7c8adfe2ca48581c082c8574997429132b3f8369` |
+| Initial 100,000 ARMNT coin | `0x8c38ea4ac2dd6e14bc812a471e20b8b978faacd74ddad4995c83f664d4e0712a` |
+
+The caps and the initial coin are held by the publisher,
+`0x9fead0aa3f0fd21e97319f6a594ca05b4a6cfa392728cc0390a7ec66d1b6844b`.
+Publish digest `5xcfoQbyzLfgojFzfPP5cQs23qcDH32pbN4Qi5PHZPS4`; registration
+digest `ATdZGGSjG29pVzdCih2WVj1vzU5p8nE2LuKTHaz6E8Kq`.
