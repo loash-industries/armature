@@ -11,6 +11,7 @@ use armature::proposal::{Self, ExecutionTicket, ProposalConfig};
 use armature::tribe;
 use armature_proposals::adopt_cap::{Self, AdoptCap};
 use armature_proposals::pause_execution::{Self, PauseSubOUExecution};
+use armature_proposals::release_cap::{Self, ReleaseCap};
 use armature_proposals::subou_ops;
 use armature_proposals::type_permissions;
 use armature_proposals::vault_ops;
@@ -23,6 +24,7 @@ use sui::test_scenario::{Self, Scenario};
 
 const CREATOR: address = @0xA;
 const SUBOU_MEMBER: address = @0xC;
+const RECIPIENT: address = @0xD;
 
 public struct GLYPH has drop {}
 
@@ -100,6 +102,10 @@ fun setup(scenario: &mut Scenario, release: bool): Ids {
         adopter_vault = adopter_ou.capability_vault_id();
         let mut subou_ou = scenario.take_shared_by_id<OU>(subou);
         enable_adopt(&mut adopter_ou);
+        adopter_ou.test_enable_type<ReleaseCap>(
+            b"ReleaseCap".to_ascii_string(),
+            cfg(type_permissions::release_cap(), vector[]),
+        );
         enable_adopt(&mut subou_ou);
         test_scenario::return_shared(subou_ou);
         test_scenario::return_shared(adopter_ou);
@@ -126,7 +132,7 @@ fun setup(scenario: &mut Scenario, release: bool): Ids {
 /// Vote `payload` through on `ou_id` (one vote passes) and return the ticket.
 /// The caller takes a vault by ID and runs a handler. A scenario cannot take
 /// the same shared object twice in one transaction, so `ou_id`'s OU is done.
-fun vote(scenario: &mut Scenario, ou_id: ID, payload: AdoptCap): ExecutionTicket<AdoptCap> {
+fun vote<P: drop + store>(scenario: &mut Scenario, ou_id: ID, payload: P): ExecutionTicket<P> {
     let mut ou = scenario.take_shared_by_id<OU>(ou_id);
     let freeze = scenario.take_shared_by_id<EmergencyFreeze>(ou.emergency_freeze_id());
     let clock = clock::create_for_testing(scenario.ctx());
@@ -411,6 +417,175 @@ fun adopt_subou_control_vault_mismatch_aborts() {
     let subou = scenario.take_shared_by_id<OU>(ids.subou);
     vault_ops::execute_adopt_subou_control(&mut vault, control, &subou, ticket);
     test_scenario::return_shared(subou);
+    test_scenario::return_shared(vault);
+    scenario.end();
+}
+
+// === ReleaseCap ===
+
+/// Adopt CREATOR's TestCap into the adopter, then release it under `payload`
+/// with the handler typed `T`.
+fun adopt_then_release<T: key + store>(scenario: &mut Scenario, ids: &Ids, payload: ReleaseCap) {
+    let ticket = vote(scenario, ids.adopter, payload);
+    let mut vault = take_vault(scenario, ids.adopter_vault);
+    vault_ops::execute_release_cap<T>(&mut vault, ticket);
+    test_scenario::return_shared(vault);
+}
+
+/// A TestCap adopted into the adopter's vault; returns its ID.
+fun adopted_test_cap(scenario: &mut Scenario, ids: &Ids): ID {
+    let cap_id = mint_test_cap(scenario);
+    adopt_test_cap(scenario, ids, adopt_cap::new<TestCap>(cap_id));
+    scenario.next_tx(CREATOR);
+    cap_id
+}
+
+#[test]
+/// A vaulted cap leaves for the voted recipient, with one CapReleased, and
+/// the vault no longer lists it.
+fun release_cap_e2e() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let ids = setup(&mut scenario, false);
+    let cap_id = adopted_test_cap(&mut scenario, &ids);
+
+    adopt_then_release<TestCap>(&mut scenario, &ids, release_cap::new<TestCap>(cap_id, RECIPIENT));
+    assert!(event::events_by_type<vault_ops::CapReleased>().length() == 1);
+
+    scenario.next_tx(RECIPIENT);
+    let cap = scenario.take_from_sender_by_id<TestCap>(cap_id);
+    scenario.return_to_sender(cap);
+    let vault = take_vault(&scenario, ids.adopter_vault);
+    assert!(!vault.contains(cap_id));
+    assert!(vault.ids_for_type<TestCap>().is_empty());
+    test_scenario::return_shared(vault);
+    scenario.end();
+}
+
+#[test]
+/// Release and adopt round-trip: the recipient can adopt the cap back.
+fun release_then_adopt_back() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let ids = setup(&mut scenario, false);
+    let cap_id = adopted_test_cap(&mut scenario, &ids);
+    adopt_then_release<TestCap>(&mut scenario, &ids, release_cap::new<TestCap>(cap_id, CREATOR));
+    scenario.next_tx(CREATOR);
+    adopt_test_cap(&mut scenario, &ids, adopt_cap::new<TestCap>(cap_id));
+    scenario.next_tx(CREATOR);
+    let vault = take_vault(&scenario, ids.adopter_vault);
+    assert!(vault.ids_for_type<TestCap>() == vector[cap_id]);
+    test_scenario::return_shared(vault);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = vault_ops::ETypeMismatch)]
+/// The handler's type must be the voted type.
+fun release_cap_wrong_type_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let ids = setup(&mut scenario, false);
+    let cap_id = adopted_test_cap(&mut scenario, &ids);
+    adopt_then_release<OtherCap>(&mut scenario, &ids, release_cap::new<TestCap>(cap_id, RECIPIENT));
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = vault_ops::ECapNotHeld)]
+/// A voted type that matches the handler but not the stored cap aborts
+/// before any extract.
+fun release_cap_mislabeled_type_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let ids = setup(&mut scenario, false);
+    let cap_id = adopted_test_cap(&mut scenario, &ids);
+    adopt_then_release<OtherCap>(
+        &mut scenario,
+        &ids,
+        release_cap::new<OtherCap>(cap_id, RECIPIENT),
+    );
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = vault_ops::ECapNotHeld)]
+fun release_cap_missing_cap_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let ids = setup(&mut scenario, false);
+    adopted_test_cap(&mut scenario, &ids);
+    let other = object::id_from_address(@0xBEEF);
+    adopt_then_release<TestCap>(&mut scenario, &ids, release_cap::new<TestCap>(other, RECIPIENT));
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = vault_ops::EVaultOuMismatch)]
+fun release_cap_vault_mismatch_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let ids = setup(&mut scenario, false);
+    let cap_id = adopted_test_cap(&mut scenario, &ids);
+    let ticket = vote(&mut scenario, ids.adopter, release_cap::new<TestCap>(cap_id, RECIPIENT));
+    let mut vault = take_vault(&scenario, ids.parent_vault);
+    vault_ops::execute_release_cap<TestCap>(&mut vault, ticket);
+    test_scenario::return_shared(vault);
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = release_cap::EHasOwnReleaseType)]
+fun release_cap_refuses_treasury_cap() {
+    release_cap::new<TreasuryCap<GLYPH>>(object::id_from_address(@0xBEEF), RECIPIENT);
+}
+
+#[test, expected_failure(abort_code = release_cap::EReleasesControl)]
+fun release_cap_refuses_subou_control() {
+    release_cap::new<SubOUControl>(object::id_from_address(@0xBEEF), RECIPIENT);
+}
+
+#[test, expected_failure(abort_code = release_cap::EReleasesBypassCap)]
+fun release_cap_refuses_bypass_cap() {
+    release_cap::new<proposal::ExternalExecutionCap<PauseSubOUExecution>>(
+        object::id_from_address(@0xBEEF),
+        RECIPIENT,
+    );
+}
+
+#[test]
+/// Deny caps, upgrade caps and freeze caps are allowed.
+fun release_cap_takes_other_caps() {
+    let id = object::id_from_address(@0xBEEF);
+    assert!(release_cap::new<DenyCapV2<GLYPH>>(id, RECIPIENT).recipient() == RECIPIENT);
+    assert!(release_cap::new<UpgradeCap>(id, RECIPIENT).cap_id() == id);
+    release_cap::new<armature::emergency::FreezeAdminCap>(id, RECIPIENT);
+}
+
+#[test]
+/// A SubOU's FreezeAdminCap held by its parent can be released, after which
+/// the parent no longer holds it.
+fun release_subou_freeze_cap() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let init = governance::init_board(vector[CREATOR]);
+    let parent = ou::create(&init, string::utf8(b"Parent"), string::utf8(b""), scenario.ctx());
+    scenario.next_tx(CREATOR);
+    let (vault_id, freeze_cap_id) = {
+        let mut parent_ou = scenario.take_shared_by_id<OU>(parent);
+        parent_ou.test_enable_type<ReleaseCap>(
+            b"ReleaseCap".to_ascii_string(),
+            cfg(type_permissions::release_cap(), vector[]),
+        );
+        let vault_id = parent_ou.capability_vault_id();
+        let mut vault = scenario.take_shared_by_id<CapabilityVault>(vault_id);
+        let cap = armature::emergency::new_admin_cap_for_testing(
+            object::id_from_address(@0x5),
+            scenario.ctx(),
+        );
+        let freeze_cap_id = object::id(&cap);
+        vault.store_cap_for_testing(cap);
+        test_scenario::return_shared(vault);
+        test_scenario::return_shared(parent_ou);
+        (vault_id, freeze_cap_id)
+    };
+    scenario.next_tx(CREATOR);
+    let ticket = vote(
+        &mut scenario,
+        parent,
+        release_cap::new<armature::emergency::FreezeAdminCap>(freeze_cap_id, RECIPIENT),
+    );
+    let mut vault = take_vault(&scenario, vault_id);
+    vault_ops::execute_release_cap<armature::emergency::FreezeAdminCap>(&mut vault, ticket);
+    assert!(!vault.contains(freeze_cap_id));
     test_scenario::return_shared(vault);
     scenario.end();
 }

@@ -39,6 +39,7 @@ use armature_proposals::pause_execution::{Self, PauseSubOUExecution, UnpauseSubO
 use armature_proposals::propose_upgrade::{Self, ProposeUpgrade};
 use armature_proposals::reclaim_cap_from_subou::{Self, ReclaimCapFromSubOU};
 use armature_proposals::regulated_coin_for_testing::{Self, REGULATED_COIN_FOR_TESTING as REG};
+use armature_proposals::release_cap::{Self, ReleaseCap};
 use armature_proposals::return_currency_cap::{Self, ReturnCurrencyCap};
 use armature_proposals::send_coin::{Self, SendCoin};
 use armature_proposals::send_coin_to_ou::{Self, SendCoinToOU};
@@ -610,6 +611,30 @@ fun adopt_cap_grant() { adopt_cap!(type_permissions::adopt_cap()) }
 
 #[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
 fun adopt_cap_needs_vault_store() { adopt_cap!(0) }
+
+macro fun release_cap($bits: u64) {
+    run!<ReleaseCap>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
+        let cap = TestCap { id: object::new(ctx) };
+        let cap_id = object::id(&cap);
+        vault.store_cap_for_testing(cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            release_cap::new<TestCap>(cap_id, RECIPIENT),
+            freeze,
+            clock,
+            ctx,
+        );
+        vault_ops::execute_release_cap<TestCap>(vault, ticket);
+        assert!(!vault.contains(cap_id));
+    });
+}
+
+#[test]
+fun release_cap_grant() { release_cap!(type_permissions::release_cap()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun release_cap_needs_vault_extract() { release_cap!(0) }
 
 macro fun propose_upgrade($bits: u64, $scope: vector<TypeName>) {
     run!<ProposeUpgrade>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {

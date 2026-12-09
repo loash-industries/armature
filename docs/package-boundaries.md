@@ -99,6 +99,7 @@ Two standing constraints sit on top of the rule:
 | TransferCapToSubOU, ReclaimCapFromSubOU, ControllerBatch*, PauseSubOUExecution, UnpauseSubOUExecution | VAULT_EXTRACT / VAULT_BORROW scoped to `SubOUControl` | proposals | 5 |
 | AdoptUpgradeCap, ProposeUpgrade | VAULT_STORE / VAULT_BORROW scoped to `UpgradeCap` | proposals | 5 |
 | AdoptCap | VAULT_STORE | proposals | 5 |
+| ReleaseCap | VAULT_EXTRACT | proposals | 5 |
 | ConfigureMintAllowance | none (own type-state) | proposals | 5 |
 | AutojoinOU, ConfigureAutojoin | BOARD_ADD / none | world_bridge | 5 |
 | Rebalance | none | external tests | third-party template |

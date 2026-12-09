@@ -4,6 +4,7 @@ use armature::capability_vault::{CapabilityVault, SubOUControl};
 use armature::ou::OU;
 use armature::proposal::ExecutionTicket;
 use armature_proposals::adopt_cap::{Self, AdoptCap};
+use armature_proposals::release_cap::{Self, ReleaseCap};
 use std::ascii::String;
 use std::type_name;
 use sui::event;
@@ -24,6 +25,8 @@ const ENotRegisteredControl: u64 = 5;
 /// An OU cannot hold its own control: it could pause itself, and only its
 /// controller (itself, paused) could unpause it.
 const ESelfControl: u64 = 6;
+/// The vault does not hold the payload's `cap_id` under the handler's type.
+const ECapNotHeld: u64 = 7;
 
 // === Events ===
 
@@ -42,6 +45,15 @@ public struct SubOUControlAdopted has copy, drop {
     ou_id: ID,
     subou_id: ID,
     control_cap_id: ID,
+}
+
+/// A cap left the vault for `recipient` through a `ReleaseCap` vote.
+/// `cap_type` uses defining IDs.
+public struct CapReleased has copy, drop {
+    ou_id: ID,
+    cap_id: ID,
+    cap_type: String,
+    recipient: address,
 }
 
 // === Handlers ===
@@ -109,4 +121,36 @@ public fun execute_adopt_subou_control(
     event::emit(SubOUControlAdopted { ou_id, subou_id, control_cap_id });
 
     ticket.discharge(adopt_cap::permit());
+}
+
+/// Execute a ReleaseCap proposal: extract the voted cap from the capability
+/// vault and send it to the voted recipient. Aborts unless `T` is the voted
+/// type (`ETypeMismatch`) and the vault holds the voted cap under it
+/// (`ECapNotHeld`). A cap on loan is not in the vault, so it cannot be
+/// released until it is returned.
+public fun execute_release_cap<T: key + store>(
+    vault: &mut CapabilityVault,
+    ticket: ExecutionTicket<ReleaseCap>,
+) {
+    assert!(vault.ou_id() == ticket.ticket_ou_id(), EVaultOuMismatch);
+
+    let payload = ticket.ticket_payload();
+    let cap_id = payload.cap_id();
+    let recipient = payload.recipient();
+    let cap_type = type_name::with_defining_ids<T>();
+    assert!(cap_type == payload.cap_type(), ETypeMismatch);
+    assert!(vault.ids_for_type<T>().contains(&cap_id), ECapNotHeld);
+
+    let cap: T = vault.extract_cap(cap_id, ticket.ticket_request(release_cap::permit()));
+
+    event::emit(CapReleased {
+        ou_id: vault.ou_id(),
+        cap_id,
+        cap_type: cap_type.into_string(),
+        recipient,
+    });
+
+    transfer::public_transfer(cap, recipient);
+
+    ticket.discharge(release_cap::permit());
 }

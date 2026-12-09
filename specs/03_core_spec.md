@@ -209,7 +209,7 @@ armature_proposals/  (armature_proposals::)  -- first-party extension; asset ope
 │                           // DenyAddresses, UndenyAddresses, PauseCoin, UnpauseCoin; deny_list_ops (the DenyCapV2 enters by AdoptCap)
 ├── subou/                 // TransferCapToSubOU, ReclaimCapFromSubOU, Pause/UnpauseSubOUExecution, ControllerBatch{Add,Remove}Members; subou_ops
 ├── upgrade/                // AdoptUpgradeCap, ProposeUpgrade; upgrade_ops
-├── vault/                  // AdoptCap; vault_ops
+├── vault/                  // AdoptCap, ReleaseCap; vault_ops
 └── type_permissions.move   // the bits and borrow scope each type needs when enabled
 
 armature_world_bridge/  (armature_world_bridge::)  -- first-party extension; EVE Frontier integration
@@ -507,6 +507,7 @@ Proposed on the controller OU; the SubOU-side effect runs on a privileged reques
 | Type | Default |
 |---|---|
 | `AdoptCap` (stores any cap passed by value; a `SubOUControl` through `execute_adopt_subou_control`, which refuses an OU's own control) | ⬜ |
+| `ReleaseCap` (sends a vault cap to an address; refuses `TreasuryCap<_>`, `SubOUControl` and `ExternalExecutionCap<_>`) | ⬜ |
 
 ### 5.10 World Bridge (`armature_world_bridge`)
 

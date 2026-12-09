@@ -183,7 +183,7 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 
 ## Proposal Type Coverage
 
-46 payload types across four packages (45 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
+47 payload types across four packages (46 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
 
 | # | Type | Package | Happy path | Abort | Suites |
 |---|------|---------|-----------|-------|--------|
@@ -230,9 +230,10 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 | 41 | `UndenyAddresses<T>` | proposals | `deny_then_undeny` | `undeny_refuses_too_many_addresses` (`deny_addresses::ETooManyAddresses`) | deny_list_ops |
 | 42 | `PauseCoin<T>` | proposals | `pause_turns_on_the_global_pause` | `pause_aborts_without_allow_global_pause` (`coin::EGlobalPauseNotAllowed`) | deny_list_ops |
 | 43 | `UnpauseCoin<T>` | proposals | `unpause_coin_grant` | — | type_permission |
-| 44 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
-| 45 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
-| 46 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
+| 44 | `ReleaseCap` | proposals | `release_cap_e2e`, `release_then_adopt_back`, `release_subou_freeze_cap` | `release_cap_wrong_type_aborts` (`vault_ops::ETypeMismatch`), `release_cap_mislabeled_type_aborts`, `release_cap_missing_cap_aborts` (`vault_ops::ECapNotHeld`), `release_cap_vault_mismatch_aborts`, `release_cap_refuses_treasury_cap` (`release_cap::EHasOwnReleaseType`), `release_cap_refuses_subou_control` (`EReleasesControl`), `release_cap_refuses_bypass_cap` (`EReleasesBypassCap`) | vault_ops |
+| 45 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
+| 46 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
+| 47 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
 
 ## Demo Flow Coverage
 
