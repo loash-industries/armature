@@ -105,6 +105,18 @@ Extract the `TreasuryCap<T>` from the OU's `CapabilityVault` and transfer it to 
 
 **Bits:** `type_permissions::return_currency_cap()` = `VAULT_EXTRACT`. **Floor:** 80%.
 
+### `DenyAddresses<T>` / `UndenyAddresses<T>`
+A regulated coin's `DenyCapV2<T>` enters the vault through the generic `AdoptCap`, which names the cap's ID so voters approve one specific cap, and leaves through any type holding `VAULT_EXTRACT`. These four types only borrow it.
+
+Add addresses to, or remove them from, `Coin<T>`'s deny list (`coin::deny_list_v2_add` / `deny_list_v2_remove` on the shared `DenyList` at `0x403`). A denied address cannot use `Coin<T>` as a transaction input at once, and cannot receive it from the next epoch; removal reverses both on the same schedule. The payload names the vault's `deny_cap_id` and 1 to 100 addresses (`deny_addresses::ENoAddresses`, `ETooManyAddresses` at construction). Repeating an address, or removing one never denied, changes nothing. Two types, so blocking and unblocking can have different approval rules. The handler aborts unless the ID names a `DenyCapV2<T>` in this OU's vault (`deny_list_ops::ECapNotInVault`, `ECapTypeMismatch`, `EVaultOUMismatch`). Emits `AddressesDenied` / `AddressesUndenied`.
+
+**Bits:** `type_permissions::deny_list()` = `VAULT_BORROW`, scoped to `DenyCapV2<T>` (`type_permissions::deny_cap_scope<T>()`). **Floor:** 80%.
+
+### `PauseCoin<T>` / `UnpauseCoin<T>`
+Turn `Coin<T>`'s global pause on or off (`coin::deny_list_v2_enable_global_pause` / `disable_global_pause`): while on, no address can use the coin as an input, and from the next epoch none can receive it. Aborts with `coin::EGlobalPauseNotAllowed` if the coin's `DenyCapV2` was made without `allow_global_pause`. Two types, like `PauseSubOUExecution`, so a pause can be fast and an unpause slower. Emits `CoinPaused` / `CoinUnpaused`.
+
+**Bits:** `type_permissions::deny_list()` = `VAULT_BORROW`, scoped to `DenyCapV2<T>`. **Floor:** 80%.
+
 ---
 
 ## Security
@@ -216,7 +228,7 @@ Rate-limited withdrawal from the treasury. Uses `SmallPaymentState` (a dynamic f
 ## Vault
 
 ### `AdoptCap`
-Take custody of any `key + store` object held at an address, such as another package's admin cap, a `Publisher`, a coin's `MetadataCap`, or a SubOU's `FreezeAdminCap`. The payload names the object and its type (`adopt_cap::new<T>(cap_id)`, defining IDs), so voters approve one specific object. The executor passes the cap by value in the execution PTB, so they must own it; `vault_ops::execute_adopt_cap<T>` aborts unless it is the voted cap (`vault_ops::ECapIdMismatch`) of the voted type (`vault_ops::ETypeMismatch`). `TreasuryCap<T>` and `UpgradeCap` are refused at construction (`adopt_cap::EHasOwnAdoptType`): they go through `AdoptCurrency<T>` and `AdoptUpgradeCap`, whose events indexers read. Emits `CapAdopted`.
+Take custody of any `key + store` object held at an address, such as another package's admin cap, a `Publisher`, a coin's `MetadataCap`, or a SubOU's `FreezeAdminCap`. The payload names the object and its type (`adopt_cap::new<T>(cap_id)`, defining IDs), so voters approve one specific object. The executor passes the cap by value in the execution PTB, so they must own it; `vault_ops::execute_adopt_cap<T>` aborts unless it is the voted cap (`vault_ops::ECapIdMismatch`) of the voted type (`vault_ops::ETypeMismatch`). `TreasuryCap<T>` and `UpgradeCap` are refused at construction (`adopt_cap::EHasOwnAdoptType`): they go through `AdoptCurrency<T>` and `AdoptUpgradeCap`, whose events indexers read. A regulated coin's `DenyCapV2<T>` is adopted here, for the deny-list types. Emits `CapAdopted`.
 
 A `SubOUControl` goes through `vault_ops::execute_adopt_subou_control` instead (`execute_adopt_cap` aborts `EUseAdoptSubOUControl`). Holding a SubOU's control makes the OU its controller, so the handler also takes the SubOU and checks that the control is for it (`EControlMismatch`) and is its registered control (`ENotRegisteredControl`). It refuses an OU's own control (`ESelfControl`): an OU controlling itself could pause itself, and only its controller, itself and paused, could unpause it. It emits `SubOUControlAdopted` as well as `CapAdopted`. No built-in type releases a control to an address; a third-party type holding `VAULT_EXTRACT` can. An OU taking the control of one of its own ancestors is not detected, since a SubOU records its control's ID and not its controller, so the chain cannot be walked on-chain.
 

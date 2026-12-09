@@ -12,7 +12,7 @@ module armature_proposals::type_permissions;
 use armature::capability_vault::SubOUControl;
 use armature::permissions;
 use std::type_name::{Self, TypeName};
-use sui::coin::TreasuryCap;
+use sui::coin::{DenyCapV2, TreasuryCap};
 use sui::package::UpgradeCap;
 
 /// SendCoin<T>, SendCoinToOU<T>, SendSmallPayment<T>: they withdraw from the treasury.
@@ -38,6 +38,17 @@ public fun burn_coin(): u64 { permissions::treasury_withdraw() | permissions::va
 
 /// ReturnCurrencyCap<T>: extracts the TreasuryCap.
 public fun return_currency_cap(): u64 { permissions::vault_extract() }
+
+/// DenyAddresses<T>, UndenyAddresses<T>, PauseCoin<T>, UnpauseCoin<T>: borrow
+/// the DenyCapV2 mutably to change the deny list.
+public fun deny_list(): u64 { permissions::vault_borrow() }
+
+/// Borrow scope for DenyAddresses<T>, UndenyAddresses<T>, PauseCoin<T> and
+/// UnpauseCoin<T>: only `DenyCapV2<T>`, so a type managing one coin's deny
+/// list cannot reach any other cap.
+public fun deny_cap_scope<T>(): vector<TypeName> {
+    vector[type_name::with_defining_ids<DenyCapV2<T>>()]
+}
 
 /// AdoptUpgradeCap: stores the UpgradeCap in the capability vault.
 public fun adopt_upgrade_cap(): u64 { permissions::vault_store() }
