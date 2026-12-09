@@ -232,9 +232,18 @@ Take custody of any `key + store` object held at an address, such as another pac
 
 A `SubOUControl` goes through `vault_ops::execute_adopt_subou_control` instead (`execute_adopt_cap` aborts `EUseAdoptSubOUControl`). Holding a SubOU's control makes the OU its controller, so the handler also takes the SubOU and checks that the control is for it (`EControlMismatch`) and is its registered control (`ENotRegisteredControl`). It refuses an OU's own control (`ESelfControl`): an OU controlling itself could pause itself, and only its controller, itself and paused, could unpause it. It emits `SubOUControlAdopted` as well as `CapAdopted`. No built-in type releases a control to an address; a third-party type holding `VAULT_EXTRACT` can. An OU taking the control of one of its own ancestors is not detected, since a SubOU records its control's ID and not its controller, so the chain cannot be walked on-chain.
 
-Vote-gated, like `AdoptCurrency`: the vault lists every cap ID in its own object, so letting anyone deposit could fill it. Once adopted, a cap can be borrowed by any of the OU's types whose borrow scope covers its type, and moved by any type holding `VAULT_EXTRACT`.
+Vote-gated, like `AdoptCurrency`: the vault lists every cap ID in its own object, so letting anyone deposit could fill it. Once adopted, a cap can be borrowed by any of the OU's types whose borrow scope covers its type, and moved by any type holding `VAULT_EXTRACT`. `ReleaseCap` sends it back to an address.
 
 **Bits:** `type_permissions::adopt_cap()` = `VAULT_STORE`. **Floor:** none.
+
+### `ReleaseCap`
+Send one cap from the OU's `CapabilityVault` to an address: the inverse of `AdoptCap`. Covers any `key + store` object the vault holds, such as another package's admin cap, a `Publisher`, a coin's `MetadataCap` or `DenyCapV2`, an `UpgradeCap`, or a SubOU's `FreezeAdminCap`. The payload names the cap, its type and the recipient (`release_cap::new<T>(cap_id, recipient)`, defining IDs), so voters approve one specific transfer. `vault_ops::execute_release_cap<T>` aborts unless `T` is the voted type (`vault_ops::ETypeMismatch`) and the vault holds the voted cap under it (`vault_ops::ECapNotHeld`); a cap on loan is not in the vault, so it cannot be released until it is returned. Emits `CapReleased`.
+
+Refused at construction: `TreasuryCap<T>` (`release_cap::EHasOwnReleaseType`), which goes through `ReturnCurrencyCap<T>` and its event; `SubOUControl` (`EReleasesControl`), since the holder of a control is the SubOU's controller; and `ExternalExecutionCap<P>` (`EReleasesBypassCap`), since its holder could run `P` without a vote (`DisableBypassType` destroys it instead). Releasing a SubOU's `FreezeAdminCap` stops the OU spinning that SubOU out until the cap is adopted back, and gives the recipient the power to freeze the SubOU's types for up to its maximum freeze duration. Releasing an `UpgradeCap` hands the package's upgrades to the recipient; it is how an OU moves a cap out of its vault before a security upgrade (see `docs/version-gating.md`).
+
+Vote-only, like `AdoptCap`: `Permit<ReleaseCap>` is package-only and nothing mints a bypass ticket for it.
+
+**Bits:** `type_permissions::release_cap()` = `VAULT_EXTRACT`. **Floor:** 80%.
 
 ---
 

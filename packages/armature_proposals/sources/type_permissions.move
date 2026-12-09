@@ -56,6 +56,10 @@ public fun adopt_upgrade_cap(): u64 { permissions::vault_store() }
 /// AdoptCap: stores any cap, a SubOUControl included, in the capability vault.
 public fun adopt_cap(): u64 { permissions::vault_store() }
 
+/// ReleaseCap: extracts one cap from the capability vault and sends it to an
+/// address.
+public fun release_cap(): u64 { permissions::vault_extract() }
+
 /// ProposeUpgrade: loans the UpgradeCap.
 public fun propose_upgrade(): u64 { permissions::vault_borrow() }
 
