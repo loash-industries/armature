@@ -42,6 +42,9 @@ public fun return_currency_cap(): u64 { permissions::vault_extract() }
 /// AdoptUpgradeCap: stores the UpgradeCap in the capability vault.
 public fun adopt_upgrade_cap(): u64 { permissions::vault_store() }
 
+/// AdoptCap: stores any cap, a SubOUControl included, in the capability vault.
+public fun adopt_cap(): u64 { permissions::vault_store() }
+
 /// ProposeUpgrade: loans the UpgradeCap.
 public fun propose_upgrade(): u64 { permissions::vault_borrow() }
 

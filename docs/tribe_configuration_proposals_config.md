@@ -255,6 +255,7 @@ fun tribe_config_overrides(): vector<ProposalTypeInit> {
 | `AdoptCurrency<T>` | Takes custody of TreasuryCap — one-time, irreversible direction |
 | `ReturnCurrencyCap<T>` | Relinquishes mint/burn authority |
 | `AdoptUpgradeCap` | Takes custody of a package UpgradeCap |
+| `AdoptCap` | Takes custody of any other cap, or of a SubOU's control |
 | `ProposeUpgrade` | Package upgrade — high stakes |
 | `SendCoin<T>` / `SendCoinToOU<T>` | Large treasury transfers (seeding officers) |
 | `UpdateFreezeConfig` | Controls emergency freeze duration |
@@ -514,6 +515,7 @@ aborts at submission with `EInsufficientVotingWeight`; use the normal vote path.
 | `AdoptCurrency<T>` / `ReturnCurrencyCap<T>` | TreasuryCap custody is owners-only |
 | `MintAllowance<T>` | Delegated mint authority is owners-only |
 | `AdoptUpgradeCap` / `ProposeUpgrade` | Package upgrade authority is owners-only |
+| `AdoptCap` | Cap custody, and taking control of SubOUs, is owners-only |
 | `SpawnOU` | Hierarchy-altering; blocked for SubOUs anyway |
 | `SpinOutSubOU` | Makes Officers independent; removes tribe oversight |
 | `CreateSubOU` / `CreateConfiguredSubOU` | Blocked for SubOUs |

@@ -151,7 +151,7 @@ struct SubOUControl has key, store {
 }
 ```
 
-Stored in the controller's `CapabilityVault`. The framework's creation paths (`CreateSubOU`, `CreateConfiguredSubOU`, `tribe::create_tribe(_configured)`, `tribe::create_wired_subou`) mint one per SubOU and record its ID in the SubOU's `controller_cap_id`. Holding it enables `controller::privileged_submit` and `controller::privileged_extract`. Both call `controller::assert_registered_control`: `control.subou_id` must name the target OU (`EControlMismatch`) and the target's `controller_cap_id` must be `some(object::id(control))` (`ENotController`). A control minted elsewhere, or one whose SubOU has been spun out (`clear_controller`), is refused. See [04 SubOU Hierarchy](04_subou_hierarchy.md).
+Stored in the controller's `CapabilityVault`. The framework's creation paths (`CreateSubOU`, `CreateConfiguredSubOU`, `tribe::create_tribe(_configured)`, `tribe::create_wired_subou`) mint one per SubOU and record its ID in the SubOU's `controller_cap_id`. Holding it enables `controller::privileged_submit` and `controller::privileged_extract`. Both call `controller::assert_registered_control`: `control.subou_id` must name the target OU (`EControlMismatch`) and the target's `controller_cap_id` must be `some(object::id(control))` (`ENotController`). A control minted elsewhere, or one whose SubOU has been spun out (`clear_controller`), is refused. Whoever holds the control is the controller. `TransferCapToSubOU` can move it into one of the holder's other SubOUs, `TransferAssets` can move it into any OU's vault, and `AdoptCap` (`vault_ops::execute_adopt_subou_control`) can take one released to an address into another OU's vault. Only `AdoptCap` refuses to give an OU its own control (`ESelfControl`). `TransferAssets` does not check, so an OU can receive its own control through it, and if it then pauses itself nothing can unpause it. Its `AssetsTransferInitiated` event carries counts, not cap IDs, so indexers cannot see a control it moves. See [04 SubOU Hierarchy](04_subou_hierarchy.md).
 
 ### 1.7 Hot Potatoes
 
@@ -208,6 +208,7 @@ armature_proposals/  (armature_proposals::)  -- first-party extension; asset ope
 ├── currency/               // AdoptCurrency, MintCoin, MintAllowance, ConfigureMintAllowance, BurnCoin, ReturnCurrencyCap; currency_ops
 ├── subou/                 // TransferCapToSubOU, ReclaimCapFromSubOU, Pause/UnpauseSubOUExecution, ControllerBatch{Add,Remove}Members; subou_ops
 ├── upgrade/                // AdoptUpgradeCap, ProposeUpgrade; upgrade_ops
+├── vault/                  // AdoptCap; vault_ops
 └── type_permissions.move   // the bits and borrow scope each type needs when enabled
 
 armature_world_bridge/  (armature_world_bridge::)  -- first-party extension; EVE Frontier integration
@@ -499,7 +500,13 @@ Proposed on the controller OU; the SubOU-side effect runs on a privileged reques
 | `AdoptUpgradeCap` (stores an `UpgradeCap` passed by value) | ⬜ |
 | `ProposeUpgrade` (loans the `UpgradeCap`; `commit_upgrade` returns it in the same PTB) | ⬜ |
 
-### 5.9 World Bridge (`armature_world_bridge`)
+### 5.9 Vault (`armature_proposals::vault_ops`)
+
+| Type | Default |
+|---|---|
+| `AdoptCap` (stores any cap passed by value; a `SubOUControl` through `execute_adopt_subou_control`, which refuses an OU's own control) | ⬜ |
+
+### 5.10 World Bridge (`armature_world_bridge`)
 
 | Type | Default |
 |---|---|

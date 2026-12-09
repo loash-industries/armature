@@ -43,14 +43,15 @@ This summary is built from the Move test suites in the repository (committed cod
 | | `treasury_ops_tests` | 9 |
 | | `tribe_setup_tests` | 4 |
 | | `upgrade_ops_tests` | 7 |
-| | **proposals total** | **128** |
+| | `vault_ops_tests` | 15 |
+| | **proposals total** | **143** |
 | `armature_world_bridge` | `autojoin_e2e_tests` | 8 |
 | | `tribe_allowlist_tests` | 12 |
 | | **world bridge total** | **20** |
 | `armature_external_type_tests` | `external_type_lifecycle_tests` | 11 |
 | | `tribe_e2e_tests` | 7 |
 | | **external type tests total** | **18** |
-| **All packages** | | **569** |
+| **All packages** | | **584** |
 
 Several `armature_proposals` suites (`admin_ops_tests`, `board_ops_tests`, `member_ops_tests`, `charter_tests`, `migration_tests`, `emergency_freeze_tests`, `lifecycle_tests`) exercise framework handlers (`admin_ops`, `board_ops`, `member_ops`, `lifecycle_ops`, `freeze_ops`); they stayed in that package when the handlers moved into the framework. Setup commonly uses the test seams `ou.test_enable_type<T>`, `test_update_config<T>` and `test_disable_type<T>` (no vote, no floors) and the synthesized requests in `proposal` (`new_permitted_request_for_testing`, `new_privileged_request_for_testing`, `new_standalone_ticket_for_testing`, …).
 
@@ -181,7 +182,7 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 
 ## Proposal Type Coverage
 
-41 payload types across four packages (40 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
+42 payload types across four packages (41 shipped plus the test fixture's `Rebalance<T>`). "—" means no test of that kind exists.
 
 | # | Type | Package | Happy path | Abort | Suites |
 |---|------|---------|-----------|-------|--------|
@@ -223,9 +224,10 @@ The effective config of a composite (quorum, threshold, delay and cooldown as th
 | 36 | `ControllerBatchRemoveMembers` | proposals | `controller_batch_remove_members_e2e` | `controller_batch_remove_members_nonmember_aborts`, `controller_batch_remove_members_empty_aborts`, `controller_batch_remove_members_oversize_aborts` | subou_ops |
 | 37 | `ProposeUpgrade` | proposals | `upgrade_e2e`, `adopt_then_upgrade_e2e` | `upgrade_vault_mismatch_aborts`, `propose_upgrade_wrong_package_aborts`, `propose_upgrade_stale_package_aborts` (`upgrade_ops::EPackageMismatch`) | upgrade_ops |
 | 38 | `AdoptUpgradeCap` | proposals | `adopt_then_upgrade_e2e` | `adopt_wrong_cap_aborts` (`upgrade_ops::ECapIdMismatch`), `adopt_wrong_package_aborts` (`upgrade_ops::EPackageMismatch`) | upgrade_ops |
-| 39 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
-| 40 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
-| 41 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
+| 39 | `AdoptCap` | proposals | `adopt_cap_e2e`, `adopt_subou_control_e2e` (the adopter then pauses the SubOU) | `adopt_cap_wrong_cap_aborts`, `adopt_cap_wrong_type_aborts`, `adopt_cap_vault_mismatch_aborts`, `adopt_cap_refuses_treasury_cap`, `adopt_cap_refuses_upgrade_cap`, `adopt_cap_refuses_subou_control`, `adopt_subou_control_refuses_self` (`vault_ops::ESelfControl`), `adopt_subou_control_wrong_subou_aborts`, `adopt_subou_control_unregistered_aborts`, `adopt_subou_control_wrong_type_aborts`, `adopt_subou_control_wrong_cap_aborts`, `adopt_subou_control_vault_mismatch_aborts` | vault_ops |
+| 40 | `AutojoinOU` | world bridge | `autojoin_happy_path`, `autojoin_adds_only_the_sender` | `autojoin_double_join_aborts`, `autojoin_wrong_sender_aborts`, `autojoin_tribe_not_allowed_aborts`, `autojoin_kill_switch_off_aborts`, `autojoin_uninitialized_allowlist_aborts` | autojoin_e2e |
+| 41 | `ConfigureAutojoin` | world bridge | the `configure_allowlist` setup of every autojoin test; `tribe_allowlist_tests` | `configure_rejects_zero_tribe_id` (`configure_autojoin::EZeroTribeIdNotAllowed`), `apply_overflow_aborts` | autojoin_e2e, tribe_allowlist |
+| 42 | `Rebalance<T>` (fixture) | external type tests | `enabled_type_executes_on_every_path`, `freeze_leaves_other_instantiation_executable`, `governance_unfreeze_restores_execution` | `frozen_type_blocks_two_ptb`, `frozen_type_blocks_atomic`, `frozen_type_blocks_bypass`, five `*_ticket_cannot_*` tests (`proposal::EPermissionDenied`) | external_type_lifecycle |
 
 ## Demo Flow Coverage
 
