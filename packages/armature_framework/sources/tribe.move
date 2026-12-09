@@ -3,6 +3,7 @@ module armature::tribe;
 use armature::capability_vault;
 use armature::emergency;
 use armature::governance;
+use armature::lifecycle_ops;
 use armature::org;
 use armature::ou::{Self, ProposalTypeInit};
 use armature::permissions;
@@ -25,7 +26,8 @@ use std::string::String;
 /// the request from a `board_voting::submit_vote_execute` or standard two-PTB
 /// execution ticket.
 ///
-/// Returns the new SubOU's ID.
+/// Emits SubOUCreated and SubOUConfigured, as a CreateConfiguredSubOU vote
+/// would. Returns the new SubOU's ID.
 public fun create_wired_subou<P>(
     board: vector<address>,
     name: String,
@@ -60,6 +62,12 @@ public fun create_wired_subou<P>(
 
     ou::share_subou(subou, ctrl_id);
     emergency::transfer_admin_cap(freeze_cap, freeze_admin);
+    lifecycle_ops::emit_configured_subou_events(
+        parent_vault.ou_id(),
+        subou_id,
+        ctrl_id,
+        &config_overrides,
+    );
 
     subou_id
 }

@@ -51,7 +51,7 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 
 ## Org & Tribe Construction
 
-`armature::org` exposes public constructors: `org::create_configured` builds a single-OU org (Board or Staked) with construction-time overrides, and `org::create_org_configured` builds a top OU governed by any `GovernanceTypeInit` with Board Officers and Members SubOUs wired as a tribe. `tribe::create_tribe` / `create_tribe_configured` are unchanged-behaviour wrappers over `org` with a Board top OU.
+`armature::org` exposes public constructors: `org::create_configured` builds a single-OU org (Board or Staked) with construction-time overrides, and `org::create_org_configured` builds a top OU governed by any `GovernanceTypeInit` with Board Officers and Members SubOUs wired as a tribe. `OrgBuilder` (`org::begin`, `add_subou`, `disable_type<T>`, `pin_to_subous<T>`, `finish`) builds any other shape in one PTB: a top OU (Board or Staked) with Board SubOUs as peers or nested to any depth, each with its own board, overrides, disabled default types, SubOU pins and freeze admin (an address, or the parent's vault as a vote would store it, which SpinOutSubOU needs), so a staked org gets its SubOUs without a post-creation vote. Every SubOU, built or voted, emits `SubOUCreated` and, when configured, `SubOUConfigured` (see `docs/org-builder.md`). `tribe::create_tribe` / `create_tribe_configured` are unchanged-behaviour wrappers over `org` with a Board top OU.
 
 ## Proposal Setup
 

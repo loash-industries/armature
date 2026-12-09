@@ -9,6 +9,7 @@ use armature::emergency::{EmergencyFreeze, FreezeAdminCap};
 use armature::enable_bypass_type::EnableBypassType;
 use armature::enable_proposal_type::EnableProposalType;
 use armature::governance;
+use armature::lifecycle_ops;
 use armature::ou::{Self, OU};
 use armature::proposal;
 use armature::remove_member::RemoveMember;
@@ -397,6 +398,32 @@ fun create_wired_subou_returns_correct_subou_id() {
         test_scenario::return_shared(subou);
     };
 
+    scenario.end();
+}
+
+#[test]
+/// create_wired_subou emits the SubOUCreated and SubOUConfigured events a
+/// CreateConfiguredSubOU vote would, so indexers link it to its parent.
+fun create_wired_subou_emits_the_subou_events() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let (parent_id, subou_id) = do_create_parent_and_wired_subou(&mut scenario);
+    let created = sui::event::events_by_type<lifecycle_ops::SubOUCreated>();
+    let configured = sui::event::events_by_type<lifecycle_ops::SubOUConfigured>();
+
+    scenario.next_tx(CREATOR);
+    let subou = scenario.take_shared_by_id<OU>(subou_id);
+    let ctrl_id = *subou.controller_cap_id().borrow();
+    test_scenario::return_shared(subou);
+    assert!(
+        created == vector[
+            lifecycle_ops::new_subou_created_for_testing(parent_id, subou_id, ctrl_id),
+        ],
+    );
+    assert!(
+        configured == vector[
+            lifecycle_ops::new_subou_configured_for_testing(parent_id, subou_id, vector[]),
+        ],
+    );
     scenario.end();
 }
 
