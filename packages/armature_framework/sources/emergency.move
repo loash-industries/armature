@@ -218,12 +218,6 @@ public(package) fun governance_unfreeze(self: &mut EmergencyFreeze, name: TypeNa
     self.remove_frozen(name);
 }
 
-/// Update the max freeze duration. Only callable within the framework package.
-public(package) fun set_max_freeze_duration_ms(self: &mut EmergencyFreeze, new_max: u64) {
-    self.check_version_mut();
-    self.max_freeze_duration_ms = new_max;
-}
-
 // === Governance Mutators (ExecutionRequest-gated) ===
 
 /// Unfreeze a proposal type via governance. Authorized by ExecutionRequest.

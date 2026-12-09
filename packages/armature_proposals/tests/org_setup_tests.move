@@ -166,6 +166,8 @@ fun staked_org_pauses_officers_through_staked_voting() {
     let (mut sc, top, officers) = staked_org();
     let control_id = top_control_id(&mut sc, top);
     let mut clock = clock::create_for_testing(sc.ctx());
+    // From sui 1.84 a test Clock starts at the scenario's time, not 0.
+    let t0 = clock.timestamp_ms();
 
     // D1 submits.
     let d1 = staked_voting_tests::delegate_addr(0);
@@ -195,7 +197,7 @@ fun staked_org_pauses_officers_through_staked_voting() {
     vote_pause(&mut sc, top, d2, &clock);
 
     // Decided at the deadline, then the 1-day delay.
-    clock.set_for_testing(WEEK);
+    clock.set_for_testing(t0 + WEEK);
     sc.next_tx(CREATOR);
     {
         let mut prop = sc.take_shared<Proposal<PauseSubOUExecution>>();
@@ -205,7 +207,7 @@ fun staked_org_pauses_officers_through_staked_voting() {
         ts::return_shared(prop);
         ts::return_shared(ou);
     };
-    clock.set_for_testing(WEEK + DAY);
+    clock.set_for_testing(t0 + WEEK + DAY);
 
     sc.next_tx(d1);
     {

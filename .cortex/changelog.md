@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — upgrade armature_framework and armature_proposals on PTU to v2
+
+Upgraded the PTU (cycle-8 testnet) deployment to ship OrgBuilder (#195) and AdoptCap (#197). `armature_framework` v2 is `0xb6ff2424dc2df20d7cab73c0f19d06a7956e73638c2344100b7d7c7fa4b693e5` (digest `ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A`); `armature_proposals` v2 is `0xbea2e1f4730a553e90891abdb39753ae85d1a12af5940a66d168690d55b38c62` (digest `2RVNDxfwVVPcREVMQF5YnPJuUCEoCdCAcgS6vTYL8d2m`), linked to framework v2. Original IDs are unchanged. Routine upgrade: `version::VERSION` is now 2 and `MIN_SUPPORTED` stays 1. The framework had grown to 102,559 bytes, over Sui's 102,400-byte package limit, so three package-only functions production code never calls were removed: `ou::governance_mut` and `proposal::new_execution_request` are now `#[test_only]`, and the unused `emergency::set_max_freeze_duration_ms` is deleted. The package is now about 22 bytes under the limit, so the next framework feature needs real savings (the follow-up is to split the payload modules into their own package at the next fresh publish). Also fixed `org_setup_tests::staked_org_pauses_officers_through_staked_voting` to set times relative to the test clock's start, which sui 1.84+ no longer puts at 0. Built and published with sui 1.86.0 (testnet is on protocol 144, past 1.81's 138). Tests on 1.86: framework 786, proposals 193, staking 21, external type tests 18; both gate scripts pass. `armature_token` has no `ptu` environment and was not published.
+
 ## 2026-12-09 — correct spin-out docs now that AdoptCap exists
 
 `docs/org-builder.md` and `specs/04_subou_hierarchy.md` said a SubOU whose `FreezeAdminCap` went to an address (the tribe paths, or `add_subou` with a freeze admin) could never be spun out. Since AdoptCap, the cap's holder can execute an `AdoptCap` vote in the parent that stores the cap in the parent's vault, after which `SpinOutSubOU` works. Docs only.

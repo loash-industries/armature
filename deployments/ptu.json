@@ -2,7 +2,7 @@
   "chainId": "4c78adac",
   "network": "testnet",
   "world": "ptu (world-contracts deployments/ptu/world.json, v1.1.26)",
-  "sourceCommit": "66481a6",
+  "sourceCommit": "cycle-8 after 1b78e49 (this commit)",
   "packages": {
     "armature_staking": {
       "originalId": "0x50e7a54bcf3ebeb9a93f666bfbcf516e3e7507325e5946edf1f7cb626112aed5",
@@ -13,17 +13,33 @@
     },
     "armature_framework": {
       "originalId": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
-      "publishedAt": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
+      "publishedAt": "0xb6ff2424dc2df20d7cab73c0f19d06a7956e73638c2344100b7d7c7fa4b693e5",
       "upgradeCap": "0x7eb1cba3feb2d2120f82f660e7f51075b077c5723e4e118d697fc49f12eaaee9",
-      "version": 1,
-      "digest": "81qwcs99RDvkdBDRWsGhHzMyznFi2NWzY4yXwUiJDrbt"
+      "version": 2,
+      "digest": "ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A",
+      "history": [
+        {
+          "version": 1,
+          "publishedAt": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
+          "digest": "81qwcs99RDvkdBDRWsGhHzMyznFi2NWzY4yXwUiJDrbt",
+          "sourceCommit": "66481a6"
+        }
+      ]
     },
     "armature_proposals": {
       "originalId": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
-      "publishedAt": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
+      "publishedAt": "0xbea2e1f4730a553e90891abdb39753ae85d1a12af5940a66d168690d55b38c62",
       "upgradeCap": "0xab99197891441fa3e1a8d34784fdc8d964e0009d4c160aa8d6930927e1cf246d",
-      "version": 1,
-      "digest": "HL6eUyWFxdR6Z3G7NHxKcS1GgZhzUeKRGqFT7undc3tK"
+      "version": 2,
+      "digest": "2RVNDxfwVVPcREVMQF5YnPJuUCEoCdCAcgS6vTYL8d2m",
+      "history": [
+        {
+          "version": 1,
+          "publishedAt": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
+          "digest": "HL6eUyWFxdR6Z3G7NHxKcS1GgZhzUeKRGqFT7undc3tK",
+          "sourceCommit": "66481a6"
+        }
+      ]
     }
   },
   "sharedObjects": {

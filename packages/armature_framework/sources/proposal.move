@@ -1230,7 +1230,8 @@ fun fresh_proposal_id(ctx: &mut TxContext): ID {
 // === ExecutionRequest ===
 
 /// Create an unprivileged ExecutionRequest holding no bits. Only callable
-/// within the framework package.
+/// within the framework package. Test-only.
+#[test_only]
 public(package) fun new_execution_request<P>(
     ou_id: ID,
     proposal_id: ID,

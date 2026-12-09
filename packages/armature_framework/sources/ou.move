@@ -762,7 +762,8 @@ public fun status(self: &OU): &OUStatus { &self.status }
 /// Returns the OU's governance configuration.
 public fun governance(self: &OU): &GovernanceConfig { &self.governance }
 
-/// Returns a mutable reference to the governance config. Package-internal only.
+/// Returns a mutable reference to the governance config. Test-only.
+#[test_only]
 public(package) fun governance_mut(self: &mut OU): &mut GovernanceConfig { &mut self.governance }
 
 /// Returns the treasury vault ID.
