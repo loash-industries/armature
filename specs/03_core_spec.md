@@ -206,6 +206,7 @@ armature_framework/  (armature::)            -- kernel; not touched after a rele
 armature_proposals/  (armature_proposals::)  -- first-party extension; asset operations
 ├── treasury/               // SendCoin, SendCoinToOU, SendSmallPayment; treasury_ops
 ├── currency/               // AdoptCurrency, MintCoin, MintAllowance, ConfigureMintAllowance, BurnCoin, ReturnCurrencyCap; currency_ops
+│                           // AdoptDenyCap, DenyAddresses, UndenyAddresses, PauseCoin, UnpauseCoin, ReturnDenyCap; deny_list_ops
 ├── subou/                 // TransferCapToSubOU, ReclaimCapFromSubOU, Pause/UnpauseSubOUExecution, ControllerBatch{Add,Remove}Members; subou_ops
 ├── upgrade/                // AdoptUpgradeCap, ProposeUpgrade; upgrade_ops
 ├── vault/                  // AdoptCap; vault_ops
@@ -482,6 +483,8 @@ All hold `TREASURY_WITHDRAW`, so every config for them needs 80%.
 | `MintCoin<T>`, `MintAllowance<T>` (bypass-capable) | ⬜ |
 | `ConfigureMintAllowance<T>` (minter allowlist for the `MintAllowance<T>` bypass) | ⬜ |
 | `BurnCoin<T>`, `ReturnCurrencyCap<T>` | ⬜ |
+| `AdoptDenyCap<T>`, `ReturnDenyCap<T>` (custody of a regulated coin's `DenyCapV2<T>`; `deny_list_ops`) | ⬜ |
+| `DenyAddresses<T>`, `UndenyAddresses<T>`, `PauseCoin<T>`, `UnpauseCoin<T>` (deny list and global pause) | ⬜ |
 
 ### 5.7 SubOU Control (`armature_proposals::subou_ops`)
 

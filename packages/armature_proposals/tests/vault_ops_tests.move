@@ -265,11 +265,10 @@ fun adopt_cap_refuses_upgrade_cap() {
     adopt_cap::new<UpgradeCap>(object::id_from_address(@0xBEEF));
 }
 
-#[test]
-/// Only `TreasuryCap` is refused from `sui::coin`; a deny cap is not.
-fun adopt_cap_takes_other_coin_caps() {
-    let payload = adopt_cap::new<DenyCapV2<GLYPH>>(object::id_from_address(@0xBEEF));
-    assert!(!payload.is_subou_control());
+#[test, expected_failure(abort_code = adopt_cap::EHasOwnAdoptType)]
+/// A regulated coin's deny cap goes through `AdoptDenyCap<T>`.
+fun adopt_cap_refuses_deny_cap() {
+    adopt_cap::new<DenyCapV2<GLYPH>>(object::id_from_address(@0xBEEF));
 }
 
 #[test, expected_failure(abort_code = vault_ops::EUseAdoptSubOUControl)]
