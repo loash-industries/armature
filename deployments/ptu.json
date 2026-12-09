@@ -2,7 +2,7 @@
   "chainId": "4c78adac",
   "network": "testnet",
   "world": "ptu (world-contracts deployments/ptu/world.json, v1.1.26)",
-  "sourceCommit": "cycle-8 after 1b78e49 (this commit)",
+  "sourceCommit": "cycle-8 after c1a8de2 (this commit)",
   "packages": {
     "armature_staking": {
       "originalId": "0x50e7a54bcf3ebeb9a93f666bfbcf516e3e7507325e5946edf1f7cb626112aed5",
@@ -28,16 +28,22 @@
     },
     "armature_proposals": {
       "originalId": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
-      "publishedAt": "0xbea2e1f4730a553e90891abdb39753ae85d1a12af5940a66d168690d55b38c62",
+      "publishedAt": "0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a",
       "upgradeCap": "0xab99197891441fa3e1a8d34784fdc8d964e0009d4c160aa8d6930927e1cf246d",
-      "version": 2,
-      "digest": "2RVNDxfwVVPcREVMQF5YnPJuUCEoCdCAcgS6vTYL8d2m",
+      "version": 3,
+      "digest": "7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL",
       "history": [
         {
           "version": 1,
           "publishedAt": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
           "digest": "HL6eUyWFxdR6Z3G7NHxKcS1GgZhzUeKRGqFT7undc3tK",
           "sourceCommit": "66481a6"
+        },
+        {
+          "version": 2,
+          "publishedAt": "0xbea2e1f4730a553e90891abdb39753ae85d1a12af5940a66d168690d55b38c62",
+          "digest": "2RVNDxfwVVPcREVMQF5YnPJuUCEoCdCAcgS6vTYL8d2m",
+          "sourceCommit": "1fd5621"
         }
       ]
     }

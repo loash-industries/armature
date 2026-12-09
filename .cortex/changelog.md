@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — upgrade armature_proposals on PTU to v3
+
+Upgraded `armature_proposals` on PTU from cycle-8 at c1a8de2 to ship the restored deny-list and global-pause types (#199) and ReleaseCap (#200). Proposals v3 is `0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a` (digest `7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL`, about 1.59 SUI), still linked to framework v2. The framework and staking are unchanged. The new structs (`DenyAddresses`, `UndenyAddresses`, `PauseCoin`, `UnpauseCoin`, `ReleaseCap`) have v3 as their defining package; AdoptCap's stays v2. `deployments/ptu.json` and the proposals `Published.toml` updated. Proposals 229/229.
+
 ## 2026-12-10 — add ReleaseCap, the generic inverse of AdoptCap
 
 New `armature_proposals::release_cap::ReleaseCap` proposal type (`VAULT_EXTRACT`, so an 80% floor) sends one cap from an OU's capability vault to an address. The payload names the cap ID, its type (defining IDs) and the recipient; `vault_ops::execute_release_cap<T>` aborts with `ETypeMismatch` unless `T` is the voted type and `ECapNotHeld` unless the vault holds that cap under it, then extracts it, emits `CapReleased { ou_id, cap_id, cap_type, recipient }` and transfers it. Construction refuses `TreasuryCap<_>` (`EHasOwnReleaseType`, use ReturnCurrencyCap), `SubOUControl` (`EReleasesControl`) and `ExternalExecutionCap<_>` (`EReleasesBypassCap`). Vote-only, like AdoptCap. This gives deny caps, metadata caps, `Publisher`s, UpgradeCaps and SubOU freeze caps a way back out of a vault, so per-type return types such as ReturnDenyCap are not needed. Tests: 11 in `vault_ops_tests`, plus `release_cap_grant` and `release_cap_needs_vault_extract`; proposals 206/206. Docs: `docs/proposal-types.md`, `docs/package-boundaries.md`, `docs/tribe_configuration_proposals_config.md`, `specs/03_core_spec.md`, `specs/tests/17_coverage_summary.md`.
