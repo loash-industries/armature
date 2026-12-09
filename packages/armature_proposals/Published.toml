@@ -4,9 +4,9 @@
 
 [published.ptu]
 chain-id = "4c78adac"
-published-at = "0xbea2e1f4730a553e90891abdb39753ae85d1a12af5940a66d168690d55b38c62"
+published-at = "0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a"
 original-id = "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a"
-version = 2
+version = 3
 toolchain-version = "1.86.0"
 build-config = { flavor = "sui", edition = "2024" }
 upgrade-capability = "0xab99197891441fa3e1a8d34784fdc8d964e0009d4c160aa8d6930927e1cf246d"
