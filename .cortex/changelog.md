@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — add armature_token package (ARMNT)
+
+- Added the `armature_token` package defining the Armature Network Token (ARMNT): 9 decimals, icon `https://armature.network/icons/favicon.svg`, created via Sui's coin_registry (`sources/armnt.move`, with tests in `tests/armnt_tests.move`). `init` grants the publisher the TreasuryCap (open supply: the holder keeps minting and burning; OUs adopt the currency with `AdoptCurrency`) and the MetadataCap; the coin is unregulated, has no premint or dependencies, and the package should be made immutable after publish followed by `coin_registry::finalize_registration`. Also added `docs/armature-token.md`, notes in `CLAUDE.md` and `docs/package-boundaries.md`, a CI formatting step in `.github/workflows/pr.yml`, and a `.gitignore` entry.
+
 ## 2026-12-08 — document the rationale behind bypass_forbidden_scope in external_execution
 
 - Added comments in `packages/armature_framework/sources/external_execution.move` and expanded `docs/proposal-types.md` explaining why `bypass_forbidden_scope` holds only `UpgradeCap` and `SubOUControl`: these are the two caps that can rewrite or escape the framework's own rules, so they are banned from bypass. Other vault-held caps (`FreezeAdminCap`, `TreasuryCap<T>`, world `OwnerCap`s) act within the rules and are deliberately left to each OU's 80% vote, optionally pinned with `borrow_ids`; such a bypass is only as safe as the extension's `Permit<P>` rule. Comment and docs only; no code change.
