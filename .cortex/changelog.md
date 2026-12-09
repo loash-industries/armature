@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — pin CI Sui CLI to testnet-v1.73.1 and fix staked-governance tests for sui 1.84+ test clocks
+
+- Pinned the Sui CLI in `.github/workflows/pr.yml` to testnet-v1.73.1 (release binary download instead of unpinned `brew install sui`) and raised the per-test instruction bound from 100M to 1B, which `armature_staking`'s `pruning_keeps_history_bounded_and_reads_exact` requires. Updated `staked_guard_tests` and `staked_voting_tests` to set times relative to the test clock's start time `t0` instead of assuming a clock at 0 — sui 1.84 made test Clocks start at the scenario's time (advanced 1 ms per transaction) — fixing 13 staked-governance test failures on sui 1.85/1.86 while keeping deadline boundary tests exact; the pass/two_passed helpers and migration test now read the clock's current time rather than using `increment_for_testing`. Documented the CI pin and the 1.84 test-clock change in `docs/local-dev.md`. All five Move packages pass on sui 1.73.1 and 1.86.0.
+
 ## 2026-12-08 — document the rationale behind bypass_forbidden_scope in external_execution
 
 - Added comments in `packages/armature_framework/sources/external_execution.move` and expanded `docs/proposal-types.md` explaining why `bypass_forbidden_scope` holds only `UpgradeCap` and `SubOUControl`: these are the two caps that can rewrite or escape the framework's own rules, so they are banned from bypass. Other vault-held caps (`FreezeAdminCap`, `TreasuryCap<T>`, world `OwnerCap`s) act within the rules and are deliberately left to each OU's 80% vote, optionally pinned with `borrow_ids`; such a bypass is only as safe as the extension's `Permit<P>` rule. Comment and docs only; no code change.
