@@ -6,6 +6,10 @@
 /// Fixture: a staked OU governed by SUI, its scope's TotalStake, and delegates
 /// D1..Dn with the amounts each test asks for, all staked by HOLDER in epoch 0
 /// and aged in by `staking::min_stake_epochs()` epoch boundaries.
+///
+/// Times are set relative to `t0`, the time of the clock a test creates: from
+/// sui 1.84 a test Clock starts at the scenario's time, which each
+/// transaction advances by 1 ms, not at 0.
 #[test_only]
 module armature::staked_voting_tests;
 
@@ -582,20 +586,21 @@ fun without_early_pass_a_winning_tally_stays_active_until_finalized_at_the_deadl
         cfg(1_000, 5_000, DAY, false),
     );
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD1, true, &clock);
     vote(&mut sc, ou_id, @0xD2, true, &clock);
     sc.next_tx(CREATOR);
     assert!(status_is_active(&sc));
     // Finalized five days late: the clock still starts at the deadline.
-    clock.set_for_testing(WEEK + 5 * DAY);
+    clock.set_for_testing(t0 + WEEK + 5 * DAY);
     sc.next_tx(OUTSIDER);
     {
         let mut prop = sc.take_shared<Proposal<Payload>>();
         let ou = sc.take_shared<OU>();
         staked_voting::finalize(&mut prop, &ou, &clock);
         assert!(prop.status().is_passed());
-        assert!(prop.passed_at_ms() == option::some(WEEK));
+        assert!(prop.passed_at_ms() == option::some(t0 + WEEK));
         ts::return_shared(prop);
         ts::return_shared(ou);
     };
@@ -628,13 +633,14 @@ fun tally_meeting_quorum_but_not_min_quorum_does_not_pass() {
         cfg(1_000, 5_000, 0, true),
     );
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD1, true, &clock);
     vote(&mut sc, ou_id, @0xD2, true, &clock);
     vote(&mut sc, ou_id, @0xD3, true, &clock);
     sc.next_tx(CREATOR);
     assert!(status_is_active(&sc)); // no early pass either
-    clock.set_for_testing(WEEK);
+    clock.set_for_testing(t0 + WEEK);
     sc.next_tx(OUTSIDER);
     let mut prop = sc.take_shared<Proposal<Payload>>();
     let ou = sc.take_shared<OU>();
@@ -707,6 +713,7 @@ fun early_pass_triggers_at_exactly_threshold_of_total_and_not_one_unit_below() {
         cfg(1_000, 5_000, 0, true),
     );
     let clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD1, true, &clock); // 499 YES of 1000: one unit short
     sc.next_tx(CREATOR);
@@ -716,7 +723,7 @@ fun early_pass_triggers_at_exactly_threshold_of_total_and_not_one_unit_below() {
     {
         let prop = sc.take_shared<Proposal<Payload>>();
         assert!(prop.status().is_passed());
-        assert!(prop.passed_at_ms() == option::some(0));
+        assert!(prop.passed_at_ms() == option::some(t0));
         ts::return_shared(prop);
     };
     clock.destroy_for_testing();
@@ -1106,6 +1113,7 @@ fun delegate_below_min_vote_power_cannot_execute() {
 fun composite_passes_and_runs_its_pipeline_on_a_staked_ou() {
     let (mut sc, ou_id) = setup();
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     sc.next_tx(@0xD1);
     {
         let ou = sc.take_shared<OU>();
@@ -1141,7 +1149,7 @@ fun composite_passes_and_runs_its_pipeline_on_a_staked_ou() {
         ts::return_shared(d);
         sc.return_to_sender(cap);
     };
-    clock.set_for_testing(WEEK);
+    clock.set_for_testing(t0 + WEEK);
     sc.next_tx(OUTSIDER);
     {
         let mut prop = sc.take_shared<Proposal<CompositePayload>>();
@@ -1150,7 +1158,7 @@ fun composite_passes_and_runs_its_pipeline_on_a_staked_ou() {
         ts::return_shared(prop);
         ts::return_shared(ou);
     };
-    clock.set_for_testing(WEEK + DAY); // the 1-day execution delay
+    clock.set_for_testing(t0 + WEEK + DAY); // the 1-day execution delay
     sc.next_tx(@0xD1);
     {
         let prop = sc.take_shared<Proposal<CompositePayload>>();
@@ -1196,9 +1204,10 @@ fun composite_passes_and_runs_its_pipeline_on_a_staked_ou() {
 fun winning_unfinalized_proposal_cannot_be_deleted_at_the_deadline() {
     let (mut sc, ou_id) = setup();
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD1, true, &clock);
-    clock.set_for_testing(WEEK);
+    clock.set_for_testing(t0 + WEEK);
     sc.next_tx(OUTSIDER);
     let prop = sc.take_shared<Proposal<Payload>>();
     proposal::delete_expired_proposal(prop, &clock);
@@ -1209,9 +1218,10 @@ fun winning_unfinalized_proposal_cannot_be_deleted_at_the_deadline() {
 fun winning_unfinalized_proposal_expires_when_its_window_closes() {
     let (mut sc, ou_id) = setup();
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD1, true, &clock);
-    clock.set_for_testing(2 * WEEK); // deadline + delay 0 + expiry
+    clock.set_for_testing(t0 + 2 * WEEK); // deadline + delay 0 + expiry
     sc.next_tx(OUTSIDER);
     let prop = sc.take_shared<Proposal<Payload>>();
     proposal::delete_expired_proposal(prop, &clock);
@@ -1223,9 +1233,10 @@ fun winning_unfinalized_proposal_expires_when_its_window_closes() {
 fun losing_proposal_expires_at_the_deadline() {
     let (mut sc, ou_id) = setup();
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD1, false, &clock);
-    clock.set_for_testing(WEEK);
+    clock.set_for_testing(t0 + WEEK);
     sc.next_tx(OUTSIDER);
     let prop = sc.take_shared<Proposal<Payload>>();
     proposal::delete_expired_proposal(prop, &clock);
@@ -1237,9 +1248,10 @@ fun losing_proposal_expires_at_the_deadline() {
 fun receipt_is_reclaimable_after_the_deadline() {
     let (mut sc, ou_id) = setup();
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD2, false, &clock);
-    clock.set_for_testing(WEEK);
+    clock.set_for_testing(t0 + WEEK);
     sc.next_tx(@0xD2);
     {
         let mut prop = sc.take_shared<Proposal<Payload>>();
@@ -1646,13 +1658,15 @@ fun setup_hour(): (Scenario, ID) {
     )
 }
 
+/// Delete a winning proposal `t` ms after its creation.
 fun winning_mixed_at(t: u64) {
     let (mut sc, ou_id) = setup_hour();
     let mut clock = clock::create_for_testing(sc.ctx());
+    let t0 = clock.timestamp_ms();
     submit(&mut sc, ou_id, @0xD1, &clock);
     vote(&mut sc, ou_id, @0xD1, true, &clock);
     vote(&mut sc, ou_id, @0xD3, false, &clock);
-    clock.set_for_testing(t);
+    clock.set_for_testing(t0 + t);
     sc.next_tx(OUTSIDER);
     let prop = sc.take_shared<Proposal<Payload>>();
     proposal::delete_expired_proposal(prop, &clock);
