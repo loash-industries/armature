@@ -20,6 +20,7 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 | `armature_proposals` | First-party extension: asset-operation payload types and handlers for treasury, currency (incl. the `MintAllowance` bypass allowlist), sub-OU control and upgrades, plus `tribe_setup` (tribe constructors with the controller types enabled). Mechanically a third-party package; no special treatment from the framework |
 | `armature_world_bridge` | EVE Frontier world bridge: tribe-allowlisted AutojoinOU self-join via the bypass path (3 modules) |
 | `armature_staking` | Stakes, delegates and per-scope stake totals for staked governance. Depends on nothing in Armature; the framework depends on it. Made immutable after audit, so it has no version gate. See `docs/staked-governance.md` |
+| `armature_token` | The Armature Network Token (ARMNT), the network's governance token (staked in a `governance::init_staked<ARMNT>` OU), 9 decimals, registered in Sui's coin registry. Open supply: `init` gives the publisher the TreasuryCap (mint and burn) and the MetadataCap; 100,000 ARMNT minted to the publisher at publish; unregulated, no dependencies. Make immutable after publish, then call `coin_registry::finalize_registration`. See `docs/armature-token.md` |
 
 ### Key Modules
 
@@ -67,6 +68,8 @@ The framework supports OU-lifecycle proposal types executed by handlers in `life
 ## Proposal Types
 
 `armature_proposals` implements vote-gated proposal types executed by OU boards. `adopt_upgrade_cap` (executor `upgrade_ops::execute_adopt_upgrade_cap`) places a package's UpgradeCap into an OU's CapabilityVault (`VAULT_STORE`); the executor passes the cap by value and execution aborts with `ECapIdMismatch`/`EPackageMismatch` unless it is exactly the voted cap of the voted package, emitting `UpgradeCapAdopted`. This is the only production path for storing an UpgradeCap and makes `ProposeUpgrade` (whose executor also aborts with `EPackageMismatch` if the loaned cap does not upgrade `payload.package_id`) usable outside tests. Intended flow: a release sub-OU holds packages' UpgradeCaps with signer-api's address on its board; CI proposes, humans approve.
+
+`armature_proposals` also has a `vault/` module set with the AdoptCap proposal type: a vote takes custody of any key+store object held at an address (payload names the object ID and type; `execute_adopt_cap<T>` aborts on cap-ID or type mismatch). `TreasuryCap<T>` and `UpgradeCap` are refused at construction, keeping AdoptCurrency/AdoptUpgradeCap; `SubOUControl` requires `execute_adopt_subou_control`, which validates the control against the named SubOU and rejects self-control. Emits `CapAdopted` and `SubOUControlAdopted` events; `type_permissions::adopt_cap()` grants `VAULT_STORE`. Opt-in type, not a default slot.
 
 ## Recent Changes
 

@@ -12,6 +12,8 @@ that stands in for a third party:
 
 `armature_staking` (stakes and delegates for [staked governance](staked-governance.md)) defines no proposal types. It sits below the framework: the framework depends on it, it depends on nothing in Armature, and it is made immutable after audit, so it never upgrades.
 
+`armature_token` is the Armature Network Token (ARMNT) and defines no proposal types either. It depends on nothing in Armature and nothing depends on it; an OU manages it through the currency types in `armature_proposals`. See [armature-token.md](armature-token.md).
+
 This page is the rule for deciding where a new proposal type goes, and why the
 current inventory sits where it does. It exists because a type's package is a
 one-way door: a type's identity is its defining package, so moving a type later
@@ -95,6 +97,7 @@ Two standing constraints sit on top of the rule:
 | SendCoin, SendCoinToOU, SendSmallPayment | TREASURY_WITHDRAW | proposals | 4, 5 |
 | TransferCapToSubOU, ReclaimCapFromSubOU, ControllerBatch*, PauseSubOUExecution, UnpauseSubOUExecution | VAULT_EXTRACT / VAULT_BORROW scoped to `SubOUControl` | proposals | 5 |
 | AdoptUpgradeCap, ProposeUpgrade | VAULT_STORE / VAULT_BORROW scoped to `UpgradeCap` | proposals | 5 |
+| AdoptCap | VAULT_STORE | proposals | 5 |
 | ConfigureMintAllowance | none (own type-state) | proposals | 5 |
 | AutojoinOU, ConfigureAutojoin | BOARD_ADD / none | world_bridge | 5 |
 | Rebalance | none | external tests | third-party template |

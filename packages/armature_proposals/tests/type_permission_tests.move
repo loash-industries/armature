@@ -22,6 +22,7 @@ use armature::permissions;
 use armature::proposal::{Self, ProposalConfig};
 use armature::treasury_vault::TreasuryVault;
 use armature::tribe;
+use armature_proposals::adopt_cap::{Self, AdoptCap};
 use armature_proposals::adopt_currency::{Self, AdoptCurrency};
 use armature_proposals::adopt_upgrade_cap::{Self, AdoptUpgradeCap};
 use armature_proposals::burn_coin::{Self, BurnCoin};
@@ -43,6 +44,7 @@ use armature_proposals::transfer_cap_to_subou::{Self, TransferCapToSubOU};
 use armature_proposals::treasury_ops;
 use armature_proposals::type_permissions;
 use armature_proposals::upgrade_ops;
+use armature_proposals::vault_ops;
 use std::string;
 use std::type_name::TypeName;
 use sui::clock::{Self, Clock};
@@ -451,6 +453,29 @@ fun adopt_upgrade_cap_grant() { adopt_upgrade_cap!(type_permissions::adopt_upgra
 
 #[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
 fun adopt_upgrade_cap_needs_vault_store() { adopt_upgrade_cap!(0) }
+
+macro fun adopt_cap($bits: u64) {
+    run!<AdoptCap>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
+        let cap = TestCap { id: object::new(ctx) };
+        let cap_id = object::id(&cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            adopt_cap::new<TestCap>(cap_id),
+            freeze,
+            clock,
+            ctx,
+        );
+        vault_ops::execute_adopt_cap(vault, cap, ticket);
+        assert!(vault.contains(cap_id));
+    });
+}
+
+#[test]
+fun adopt_cap_grant() { adopt_cap!(type_permissions::adopt_cap()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun adopt_cap_needs_vault_store() { adopt_cap!(0) }
 
 macro fun propose_upgrade($bits: u64, $scope: vector<TypeName>) {
     run!<ProposeUpgrade>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {
