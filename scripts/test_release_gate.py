@@ -96,6 +96,13 @@ class IndependentReleases(unittest.TestCase):
         self.git("add", "-A")
         self.commit(f"records {pkg} v{version}")
 
+    def test_package_dir_takes_directory_or_move_name(self):
+        # signer-api's release metadata carries the directory name; the
+        # framework's Move name differs ("armature").
+        for name in ("armature_framework", "armature"):
+            self.assertEqual(self.gate("package-dir", name).stdout.strip(), "armature_framework")
+        self.assertNotEqual(self.gate("package-dir", "nope", check=False).returncode, 0)
+
     def test_nothing_changed_proposes_nothing(self):
         self.assertEqual(self.changed("HEAD"), {})
 
