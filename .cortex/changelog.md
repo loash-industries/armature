@@ -4,6 +4,11 @@
 
 Added a new `armature_mvr` package with `CreatePackageInfo { cap_id, package_id, recipient }` and `package_info_ops::execute_create_package_info`. In one transaction the handler loans a vaulted `UpgradeCap` through `VAULT_BORROW` (borrow scope `UpgradeCap` only), checks the target package, calls MVR `package_info::new`, transfers the `PackageInfo` to the recipient, returns the cap, and emits `PackageInfoCreated`. It targets the ptu env (the release team's framework); for ptu, the MVR `package_info` git dependency is replaced with `use-environment = "testnet"`. Includes 5 tests, `docs/armature-mvr.md`, a package-boundaries link, a prettier step in `pr.yml`, and a `.gitignore` entry for the build dir. Not yet published.
 
+## 2026-12-11 — add ADR 0001: release trains (ARMATURE-60)
+
+- Added `docs/adr/0001-release-trains.md`, deciding how upgrades of interdependent packages (staking → framework → proposals/world_bridge/trading/vault) are ordered under release-team custody: one proposal per package in dependency order, with a source-equals-chain gate (hash of each package's `sources/` tree and `Move.toml` versus the last release record). Routine upgrades don't force a train; floor-raising releases run as their own security train.
+- Documented the release-team self-hosting rule until ARMATURE-48 (dependent caps leave the vault through `ReleaseCap` before a floor-raising release), `ReleaseCap` at 100% as break-glass, and that staking will be made immutable rather than custodied. Linked the decision from `docs/version-gating.md`.
+
 ## 2026-12-10 — upgrade armature_proposals on PTU to v3
 
 Upgraded `armature_proposals` on PTU from cycle-8 at c1a8de2 to ship the restored deny-list and global-pause types (#199) and ReleaseCap (#200). Proposals v3 is `0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a` (digest `7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL`, about 1.59 SUI), still linked to framework v2. The framework and staking are unchanged. The new structs (`DenyAddresses`, `UndenyAddresses`, `PauseCoin`, `UnpauseCoin`, `ReleaseCap`) have v3 as their defining package; AdoptCap's stays v2. `deployments/ptu.json` and the proposals `Published.toml` updated. Proposals 229/229.
