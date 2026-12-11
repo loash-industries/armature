@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — every package is released on its own; release loop runs itself (ADR 0002)
+
+Release trains are gone: `release_gate.py plan`, the `include_deps`/`include_dependents` inputs and the plan job in `.github/workflows/release.yml` are removed, and a dependency's newer recorded version no longer makes a dependent pending (`linked` is still recorded, for reference). The gate still refuses a build while a local dependency has unreleased changes. New `release_gate.py changed --base --head` lists what a push should propose; new `.github/workflows/release-on-merge.yml` dispatches `propose` for each (records with `"autoPropose": false` opt out; `armature_mvr` on ptu does). `release.yml` concurrency is per env and package, and the `records` job merges the records PR with the release GitHub App once `pr.yml` passes (`--match-head-commit`), which needs the App as a pull-request bypass actor on armature's main (triex-root-infra). Execute is dispatched by armature-app-api when the deciding vote lands. ADR 0001 is superseded in part by `docs/adr/0002-independent-releases.md`; `docs/releases.md` rewritten; `scripts/test_release_gate.py` covers independent releases.
+
 ## 2026-12-11 — records PR is approved and merged by a person
 
 The `records` job in `.github/workflows/release.yml` no longer turns on auto-merge for the records PR. triex-root-infra keeps the repo's `allow_auto_merge` off, so a person approves and merges it, and the next train step waits for that. `docs/releases.md` now says the `release-testnet_stillness` and `release-ptu` environments exist (declared in triex-root-infra's `github_environments.tf`) and that the `armature-release` GitHub App (ID 6161861) is installed and is not a bypass actor.

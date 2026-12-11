@@ -58,7 +58,7 @@ Until an object is swept, retired code can still act on it. Any object used in t
 
 Until the handler moves into the framework (ARMATURE-48), keep package UpgradeCaps (the framework's and every dependent's) outside OU vaults, for example in a multisig. If one is already vault-held, move it out of the vault before you publish a security upgrade. Routine upgrades are unaffected, because they leave `MIN_SUPPORTED` alone.
 
-For the release team's custody of UpgradeCaps, and how upgrades of packages that depend on each other are ordered, see [ADR 0001: Release Trains](adr/0001-release-trains.md).
+For the release team's custody of UpgradeCaps, and how upgrades of packages that depend on each other are ordered, see [ADR 0002: Every Package Is Released on Its Own](adr/0002-independent-releases.md) and, for floor-raising releases, [ADR 0001](adr/0001-release-trains.md).
 
 ## Rehearsal
 

@@ -19,7 +19,7 @@ def run(cwd, *args, check=True):
     return subprocess.run(args, cwd=cwd, check=check, capture_output=True, text=True)
 
 
-class TrainScenario(unittest.TestCase):
+class IndependentReleases(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "armature"
@@ -57,9 +57,15 @@ class TrainScenario(unittest.TestCase):
             self.fail(f"release_gate {' '.join(args)} failed: {p.stderr}")
         return p
 
-    def plan(self, *flags):
-        p = self.gate("plan", "--env", "ptu", "--package", "armature_framework", *flags)
-        return json.loads(p.stdout)
+    def changed(self, base):
+        p = self.gate("changed", "--base", base)
+        return {(c["env"], c["package"]): c["blockedBy"] for c in json.loads(p.stdout)}
+
+    def touch(self, pkg, msg=None):
+        f = sorted((self.repo / f"packages/{pkg}/sources").glob("*.move"))[0]
+        f.write_text(f.read_text() + "\n// change\n")
+        self.git("add", "-A")
+        self.commit(msg or f"change {pkg}")
 
     def touch_framework(self):
         f = self.repo / "packages/armature_framework/sources/version.move"
@@ -90,69 +96,62 @@ class TrainScenario(unittest.TestCase):
         self.git("add", "-A")
         self.commit(f"records {pkg} v{version}")
 
-    def test_nothing_pending_on_main(self):
-        self.assertIsNone(self.plan("--include-dependents")["next"])
+    def test_nothing_changed_proposes_nothing(self):
+        self.assertEqual(self.changed("HEAD"), {})
 
-    def test_framework_then_proposals_train(self):
+    def test_framework_releases_alone(self):
+        base = self.git("rev-parse", "HEAD")
         self.touch_framework()
 
-        # Proposals alone is refused: its dependency has unreleased changes.
-        p = self.gate("check", "--env", "ptu", "--package", "armature_proposals",
-                      "--allow-unchanged", check=False)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("Release them first, in this order: armature_framework", p.stderr)
+        # The push proposes the framework only; its dependents are left alone.
+        self.assertEqual(self.changed(base), {("ptu", "armature_framework"): []})
+        self.gate("check", "--env", "ptu", "--package", "armature_framework")
 
-        # The train proposes the framework first, and lists proposals as pending too
-        # only once the framework is recorded at a new version.
-        first = self.plan("--include-dependents")
-        self.assertEqual(first["next"], "armature_framework")
-        states = {s["package"]: s["state"] for s in first["steps"]}
-        # armature_mvr links the framework too (armature#212).
-        self.assertEqual(states, {"armature_framework": "pending", "armature_proposals": "released",
-                                  "armature_mvr": "released"})
-
+        before_records = self.git("rev-parse", "HEAD")
         self.record("armature_framework", 3)
         rec = json.loads((self.repo / "deployments/ptu.json").read_text())["packages"]
         self.assertEqual(rec["armature_framework"]["linked"], {"armature_staking": 1})
 
-        # Resuming: framework is released, proposals now has to relink.
-        second = self.plan("--include-dependents")
-        self.assertEqual(second["next"], "armature_proposals")
-        reasons = {s["package"]: s["reasons"] for s in second["steps"]}
-        self.assertEqual(reasons["armature_proposals"], ["links armature_framework v2, recorded v3"])
-        # And the gate now lets proposals through without --allow-unchanged.
+        # Recording the framework doesn't make proposals or mvr a release: they
+        # have no changes of their own and keep their old linkage.
+        self.assertEqual(self.changed(before_records), {})
+        p = self.gate("check", "--env", "ptu", "--package", "armature_proposals", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("is unchanged since its last release", p.stderr)
+        # Relinking stays possible, on purpose.
+        self.gate("check", "--env", "ptu", "--package", "armature_proposals", "--allow-unchanged")
+
+    def test_dependent_with_own_changes_waits_for_its_dependency(self):
+        base = self.git("rev-parse", "HEAD")
+        self.touch_framework()
+        self.touch("armature_proposals")
+
+        # Both changed in one push: proposals is blocked until the framework is out.
+        self.assertEqual(
+            self.changed(base),
+            {("ptu", "armature_framework"): [], ("ptu", "armature_proposals"): ["armature_framework"]},
+        )
+        p = self.gate("check", "--env", "ptu", "--package", "armature_proposals", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Release them first: armature_framework", p.stderr)
+
+        # The framework's records merge unblocks proposals, which has changes of
+        # its own; mvr, which has none, still isn't proposed.
+        before_records = self.git("rev-parse", "HEAD")
+        self.record("armature_framework", 3)
+        self.assertEqual(self.changed(before_records), {("ptu", "armature_proposals"): []})
         self.gate("check", "--env", "ptu", "--package", "armature_proposals")
 
-        self.record("armature_proposals", 4)
-        rec = json.loads((self.repo / "deployments/ptu.json").read_text())["packages"]
-        self.assertEqual(
-            rec["armature_proposals"]["linked"],
-            {"armature_staking": 1, "armature_framework": 3},
-        )
-        # armature_mvr links the framework as well, so it relinks last.
-        self.assertEqual(self.plan("--include-dependents")["next"], "armature_mvr")
-        self.record("armature_mvr", 2)
-        self.assertIsNone(self.plan("--include-dependents")["next"])
-
-    def test_without_dependents_the_train_is_one_step(self):
+    def test_auto_propose_false_is_skipped(self):
+        base = self.git("rev-parse", "HEAD")
+        path = self.repo / "deployments/ptu.json"
+        data = json.loads(path.read_text())
+        data["packages"]["armature_framework"]["autoPropose"] = False
+        path.write_text(json.dumps(data, indent=2) + "\n")
+        self.git("add", "-A")
+        self.commit("opt out")
         self.touch_framework()
-        p = self.plan()
-        self.assertEqual([s["package"] for s in p["steps"]], ["armature_framework"])
-
-    def test_include_deps_pulls_in_an_unreleased_dependency(self):
-        self.touch_framework()
-        p = self.gate("plan", "--env", "ptu", "--package", "armature_proposals", check=False)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("set include_deps", p.stderr)
-        p = json.loads(
-            self.gate("plan", "--env", "ptu", "--package", "armature_proposals",
-                      "--include-deps").stdout
-        )
-        self.assertEqual(p["next"], "armature_framework")
-        self.assertEqual(
-            [s["package"] for s in p["steps"]],
-            ["armature_staking", "armature_framework", "armature_proposals"],
-        )
+        self.assertEqual(self.changed(base), {})
 
     def test_record_refuses_a_skipped_version(self):
         p = self.gate("record", "--env", "ptu", "--package", "armature_framework",

@@ -1,6 +1,6 @@
 # ADR 0001: Release Trains for Packages That Depend on Each Other
 
-Status: Accepted, 2026-12-10. Tracked as ARMATURE-60 under ROAD-84.
+Status: Accepted, 2026-12-10. Tracked as ARMATURE-60 under ROAD-84. Superseded in part by [ADR 0002](0002-independent-releases.md) on 2026-12-11: trains, the `include_deps` and `include_dependents` inputs, and treating a dependent as pending because a dependency moved are gone, and every package is released on its own. The sections on raising the floor, the release team upgrading itself, break-glass, and staking still apply.
 
 Armature's packages link each other. `armature_framework` depends on `armature_staking`, and `armature_proposals`, `armature_world_bridge`, and the trading and vault packages depend on the framework. ROAD-84 moves every package's UpgradeCap into the release team's vault, where an upgrade happens only when CI asks signer-api to propose it and the board votes it through. This ADR decides how upgrades are ordered when one package's release affects another, and which rules keep the release team able to upgrade itself. It has to be settled before staking, framework, or proposals go into custody (ARMATURE-62).
 

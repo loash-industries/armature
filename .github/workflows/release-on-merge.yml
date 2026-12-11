@@ -1,0 +1,67 @@
+# Proposes a release of every recorded package a merge to main changed (ADR
+# 0002). It dispatches release.yml with action propose, one run per env and
+# package, because signer-api only accepts a token from a workflow_dispatch run
+# of release.yml. The board member's vote is still what lets a release happen.
+#
+# A records merge can unblock a package that changed alongside one of its
+# dependencies: release_gate.py changed proposes it then. A package without
+# changes of its own is never proposed, so nothing is relinked automatically.
+# A record with "autoPropose": false opts the package out.
+name: Release on merge
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/*/sources/**'
+      - 'packages/*/Move.toml'
+      - 'deployments/*.json'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: release-on-merge
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Find changed packages
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base="$BEFORE"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD~1); fi
+          python3 scripts/release_gate.py changed --base "$base" --head HEAD > "$RUNNER_TEMP/changed.json"
+          jq . "$RUNNER_TEMP/changed.json"
+
+      - name: Dispatch propose
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "### Release on merge" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq length "$RUNNER_TEMP/changed.json")" -eq 0 ]; then
+            echo "Nothing to propose." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          jq -c '.[]' "$RUNNER_TEMP/changed.json" | while read -r c; do
+            env=$(echo "$c" | jq -r .env)
+            pkg=$(echo "$c" | jq -r .package)
+            blocked=$(echo "$c" | jq -r '.blockedBy | join(", ")')
+            if [ -n "$blocked" ]; then
+              echo "- \`$pkg\` on $env: waits for $blocked to be released and recorded" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            gh workflow run release.yml --ref main -f env="$env" -f package="$pkg" -f action=propose
+            echo "- \`$pkg\` on $env: propose dispatched" >> "$GITHUB_STEP_SUMMARY"
+          done
