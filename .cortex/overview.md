@@ -21,6 +21,7 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 | `armature_world_bridge` | EVE Frontier world bridge: tribe-allowlisted AutojoinOU self-join via the bypass path (3 modules) |
 | `armature_staking` | Stakes, delegates and per-scope stake totals for staked governance. Depends on nothing in Armature; the framework depends on it. Made immutable after audit, so it has no version gate. See `docs/staked-governance.md` |
 | `armature_token` | The Armature Network Token (ARMNT), the network's governance token (staked in a `governance::init_staked<ARMNT>` OU), 9 decimals, registered in Sui's coin registry. Open supply: `init` gives the publisher the TreasuryCap (mint and burn) and the MetadataCap; 100,000 ARMNT minted to the publisher at publish; unregulated, no dependencies. Make immutable after publish, then call `coin_registry::finalize_registration`. See `docs/armature-token.md` |
+| `armature_trading` | Order-book trading proposal types: an OU trades on triex through a `TradingAccount` owned by a shared `TradingCustody` that holds its caps, moving coins to and from the treasury and multicoin items to and from an `OuReceiptVault`. Moved from armature-trading; still pinned by git rev to cycle-7 framework and vault, not ported to cycle 8. See `docs/trading-proposal-types.md` |
 
 ### Key Modules
 
