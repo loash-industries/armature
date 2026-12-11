@@ -89,6 +89,11 @@ jobs:
           npm i @mysten/prettier-plugin-move
           npx prettier-move -c packages/armature_mvr/**/*.move
 
+      - name: Release gate scenarios (ARMATURE-61)
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
+        run: python3 -m unittest scripts/test_release_gate.py
+
       - name: Check every ExecutionRequest consumer is gated (ROAD-39)
         run: python3 scripts/check_request_gates.py
 

@@ -88,7 +88,7 @@ The framework supports OU-lifecycle proposal types executed by handlers in `life
 
 ## Release Process
 
-Packages whose UpgradeCap the release team holds are released through `.github/workflows/release.yml` (dry-run, propose, execute), which calls signer-api `/v1/armature/releases/*` with per-call GitHub OIDC tokens in GitHub Environment `release-<env>`. `scripts/release_gate.py` enforces the ADR 0001 source-equals-chain gate against `sourceHash` in `deployments/<env>.json` and writes the records after execution, which a records PR from the release GitHub App lands. See `docs/releases.md` and `docs/adr/0001-release-trains.md`.
+Packages whose UpgradeCap the release team holds are released through `.github/workflows/release.yml` (dry-run, propose, execute), which calls signer-api `/v1/armature/releases/*` with per-call GitHub OIDC tokens in GitHub Environment `release-<env>`. `scripts/release_gate.py` enforces the ADR 0001 source-equals-chain gate against `sourceHash` in `deployments/<env>.json` and writes the records after execution, which a records PR from the release GitHub App lands. With `include_deps`/`include_dependents`, a dispatch plans a train (`release_gate.py plan`) and works on its first unreleased step; a package is released when its source hash and its recorded `linked` dependency versions are current, so the records are the train's only state. See `docs/releases.md` and `docs/adr/0001-release-trains.md`.
 
 ## armature_mvr
 

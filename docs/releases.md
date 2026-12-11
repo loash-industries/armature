@@ -12,13 +12,21 @@ Then run `propose`. signer-api submits the proposal and votes yes, and the run s
 
 Once it has passed, dispatch again with `execute` and the proposal ID. signer-api executes the upgrade with the bytes it built at proposal time. The `records` job then opens a records PR, which touches only `deployments/<env>.json` and the package's `Published.toml`, and sets it to auto-merge. Merge it before releasing anything that depends on this package.
 
+## Trains
+
+A package with dependents, or with unreleased dependencies, is released as a train ([ADR 0001](adr/0001-release-trains.md)). Dispatch `propose` with `include_dependents` to release the package and then relink every recorded package that depends on it, or with `include_deps` to release unreleased dependencies first. The `plan` job lists the train's steps in dependency order and works on the first one that isn't released.
+
+The records are the train's state, so nothing else is stored. After a step executes and its records PR merges, dispatch `propose` again with the same inputs and the train moves to the next step. If a proposal expires, the same dispatch proposes that step again. When every step is released, the run says the train is complete and does nothing.
+
+A package counts as released in an env when its source hash matches its record and every dependency's recorded version equals the version it links, which the record keeps in `linked`. That second condition is what makes a dependent with unchanged source a step in the train: once the framework is recorded at v3, proposals linking v2 is pending until it's relinked. `execute` always works on the named package and ignores the train inputs.
+
 ## The Gate
 
-`scripts/release_gate.py check` refuses a release when a local dependency, direct or transitive, has source that differs from its last release in that env, and prints the order to release them in. It also refuses a package that hasn't changed since its last release, unless `allow_unchanged` is set. Dependents that will lag behind are listed, not released.
+`scripts/release_gate.py check` refuses a release when a local dependency, direct or transitive, has source that differs from its last release in that env, and prints the order to release them in. It also refuses a package that hasn't changed since its last release and already links its dependencies' recorded versions, unless `allow_unchanged` is set. Dependents that will lag behind are listed, not released.
 
-The comparison uses a source hash over the git tree of the package's `sources/` and the blob of its `Move.toml`, recorded as `sourceHash` in `deployments/<env>.json`. `Published.toml`, `Move.lock`, and `tests/` don't count. `release_gate.py record` writes the new version, digest, commit, and hash after an execution, and moves the previous entry into `history`.
+The comparison uses a source hash over the git tree of the package's `sources/` and the blob of its `Move.toml`, recorded as `sourceHash` in `deployments/<env>.json`. `Published.toml`, `Move.lock`, and `tests/` don't count. `release_gate.py record` writes the new version, digest, commit, hash, and linked dependency versions after an execution, and moves the previous entry into `history`. `scripts/test_release_gate.py` walks a framework then proposals train through these records in a throwaway clone, and runs in `pr.yml`.
 
-The backfilled records were checked two ways. `armature_framework` and `armature_proposals` on `ptu` were built from main with sui 1.86.0 and are byte-identical to their on-chain modules, once the zero self-address is replaced with the original package ID (`sourceVerified: bytecode`). `armature_staking` on `ptu` and `armature_token` on `testnet_stillness` were published with sui 1.81, so they were matched by git history instead (`sourceVerified: git`). The stillness framework and proposals are cycle-7 code, not main, so they have no record, and the gate refuses anything that depends on them.
+The backfilled records were checked two ways. `armature_framework` and `armature_proposals` on `ptu` were built from main with sui 1.86.0 and are byte-identical to their on-chain modules, once the zero self-address is replaced with the original package ID (`sourceVerified: bytecode`). Their `linked` maps come from each package's on-chain linkage table. `armature_staking` on `ptu` and `armature_token` on `testnet_stillness` were published with sui 1.81, so they were matched by git history instead (`sourceVerified: git`). The stillness framework and proposals are cycle-7 code, not main, so they have no record, and the gate refuses anything that depends on them.
 
 The workflow also runs the version-gate scripts, prettier-move, and the package's tests with the release toolchain.
 
@@ -34,4 +42,4 @@ The workflow also runs the version-gate scripts, prettier-move, and the package'
 
 ## Not Done Yet
 
-The workflow doesn't write MVR git versioning yet, because signer-api has no route for it (ARMATURE-56). It doesn't run trains (ARMATURE-61), so each package is dispatched separately in the order the gate prints. CODEOWNERS on `packages/**`, `.github/workflows/**`, and `.sui-version` still needs owners chosen.
+The workflow doesn't write MVR git versioning yet, because signer-api has no route for it (ARMATURE-56). signer-api refuses packages with local dependencies until its own copy of the train check exists, so for now only `armature_token` can be released end to end. CODEOWNERS on `packages/**`, `.github/workflows/**`, and `.sui-version` still needs owners chosen.
