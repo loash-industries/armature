@@ -9,7 +9,9 @@
       "publishedAt": "0x50e7a54bcf3ebeb9a93f666bfbcf516e3e7507325e5946edf1f7cb626112aed5",
       "upgradeCap": "0x3abae42c1b5de6ab66f5996654a92230a28437731a960cc480bf40c865fcbefe",
       "version": 1,
-      "digest": "E65KsPudEzGpZaVQ5J3AQXc7oq7mh2XcmXqhHVoLbdvg"
+      "digest": "E65KsPudEzGpZaVQ5J3AQXc7oq7mh2XcmXqhHVoLbdvg",
+      "sourceHash": "3e41811a38d99b9250b84dd6ca993252e9161b3518ffc89b3f321a72b7be1974",
+      "sourceVerified": "git"
     },
     "armature_framework": {
       "originalId": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
@@ -17,6 +19,8 @@
       "upgradeCap": "0x7eb1cba3feb2d2120f82f660e7f51075b077c5723e4e118d697fc49f12eaaee9",
       "version": 2,
       "digest": "ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A",
+      "sourceHash": "7f00f192eee87ad27796dcbb02a943146fbd67cc85f911b72e090b9c16077281",
+      "sourceVerified": "bytecode",
       "history": [
         {
           "version": 1,
@@ -32,6 +36,8 @@
       "upgradeCap": "0xab99197891441fa3e1a8d34784fdc8d964e0009d4c160aa8d6930927e1cf246d",
       "version": 3,
       "digest": "7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL",
+      "sourceHash": "533d2dbc4ed616b25a280f2d6c6152b9d11e53aa6431dbe64f126530e85ffd83",
+      "sourceVerified": "bytecode",
       "history": [
         {
           "version": 1,

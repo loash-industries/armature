@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — add dispatch-driven release workflow with source-equals-chain gate (ARMATURE-55)
+
+Added `release.yml`, a manually dispatched workflow (dry-run, propose, execute) that calls signer-api `/v1/armature/releases/*` with a fresh GitHub OIDC token per call (audience `signer-api-release`), run in GitHub Environment `release-<env>`. The new `scripts/release_gate.py` implements the ADR 0001 source-equals-chain gate (dependency graph and source hash of `sources/` plus `Move.toml`) and, after an execution, writes the new version into `deployments/<env>.json` and the package's `Published.toml`. A records job opens that change as an auto-merge PR through the release GitHub App. Also pinned the release toolchain in `.sui-version` (testnet-v1.86.0), added `sourceHash`/`sourceVerified` to `deployments/ptu.json` (framework and proposals byte-identical to chain), created `deployments/testnet_stillness.json` for ARMNT, and documented the process in `docs/releases.md`.
+
 ## 2026-12-11 — add armature_mvr package for MVR PackageInfo creation (ARMATURE-56)
 
 Added a new `armature_mvr` package with `CreatePackageInfo { cap_id, package_id, recipient }` and `package_info_ops::execute_create_package_info`. In one transaction the handler loans a vaulted `UpgradeCap` through `VAULT_BORROW` (borrow scope `UpgradeCap` only), checks the target package, calls MVR `package_info::new`, transfers the `PackageInfo` to the recipient, returns the cap, and emits `PackageInfoCreated`. It targets the ptu env (the release team's framework); for ptu, the MVR `package_info` git dependency is replaced with `use-environment = "testnet"`. Includes 5 tests, `docs/armature-mvr.md`, a package-boundaries link, a prettier step in `pr.yml`, and a `.gitignore` entry for the build dir. Not yet published.
