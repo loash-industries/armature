@@ -99,6 +99,9 @@ jobs:
             fi
           done
 
+      - name: Check every Move package is under Sui's package size limit
+        run: python3 scripts/check_package_size.py
+
       # -i bounds the instructions of any one test. armature_staking's
       # pruning_keeps_history_bounded_and_reads_exact needs more than 100M.
       - name: Test Move packages

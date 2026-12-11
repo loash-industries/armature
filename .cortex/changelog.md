@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — add permissionless treasury_vault::claim_funds and prep framework v3 under the package size limit
+
+- Added `treasury_vault::claim_funds<T>(vault, amount, ctx)`, which pulls funds sent to a TreasuryVault's address as an address balance (via `balance::send_funds`) into the vault using `balance::withdraw_funds_from_object` + `redeem_funds`; `claim_coin` and `claim_funds` now share a private helper that emits `CoinClaimed` and deposits. To fit under Sui's 102,400-byte package limit (PTU v2 was 102,378 bytes), four package-only functions used only by tests were marked `#[test_only]` (`emergency::governance_unfreeze`, `ou::create_returning_vault`, `ou::create_subou_returning_vault`, `ou::create_subou`), bringing the framework to 102,369 bytes; the new `scripts/check_package_size.py` computes package size the way Sui does and runs in PR CI. Bumped `version::VERSION` to 3 (routine upgrade, `MIN_SUPPORTED` stays 1) for the PTU framework v3 upgrade; live Stillness v1 (`0x0a9e`) is not covered. Added 3 treasury_vault tests and a `claim_funds` retired-version gate test; framework (790) and proposals (229) tests pass.
+
 ## 2026-12-10 — upgrade armature_proposals on PTU to v3
 
 Upgraded `armature_proposals` on PTU from cycle-8 at c1a8de2 to ship the restored deny-list and global-pause types (#199) and ReleaseCap (#200). Proposals v3 is `0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a` (digest `7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL`, about 1.59 SUI), still linked to framework v2. The framework and staking are unchanged. The new structs (`DenyAddresses`, `UndenyAddresses`, `PauseCoin`, `UnpauseCoin`, `ReleaseCap`) have v3 as their defining package; AdoptCap's stays v2. `deployments/ptu.json` and the proposals `Published.toml` updated. Proposals 229/229.
