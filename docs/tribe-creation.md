@@ -11,6 +11,8 @@ There are two sets of constructors:
 
 The configured variants accept per-OU proposal-type overrides at construction time.
 
+Both tribe constructors are wrappers over `org::create_org_configured` (and `tribe_setup::create_org_configured`) with a Board top OU. Use the `org` constructors directly to create the same hierarchy with a staked top OU; see `docs/staked-governance.md`. For any other shape (peer SubOUs, deeper nesting, or a single SubOU), build it with `OrgBuilder`; see `docs/org-builder.md`.
+
 ---
 
 ## Control Hierarchy
@@ -182,7 +184,7 @@ The key constraint is that the vaults for Tribe and Officers are **held un-share
 
 ## Adding a SubOU Post-Hoc
 
-After the tribe is live, a parent can add a new SubOU with `tribe::create_wired_subou`, which requires an `ExecutionRequest` from the parent OU's governance carrying `VAULT_STORE` and `VAULT_EXTRACT` (the bits `CreateSubOU` holds):
+To create SubOUs together with their parent, in the same transaction and without a vote, use `OrgBuilder` (`docs/org-builder.md`). After the tribe is live, a parent can add a new SubOU with `tribe::create_wired_subou`, which requires an `ExecutionRequest` from the parent OU's governance carrying `VAULT_STORE` and `VAULT_EXTRACT` (the bits `CreateSubOU` holds):
 
 ```move
 public fun create_wired_subou<P>(

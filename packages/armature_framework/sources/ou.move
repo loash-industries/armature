@@ -17,6 +17,7 @@ use armature::permissions;
 use armature::proposal::{Self, ExecutionRequest, ProposalConfig};
 use armature::remove_member::RemoveMember;
 use armature::set_board::SetBoard;
+use armature::set_staked_params::SetStakedParams;
 use armature::spawn_ou::SpawnOU;
 use armature::spin_out_subou::SpinOutSubOU;
 use armature::transfer_assets::TransferAssets;
@@ -27,6 +28,8 @@ use armature::update_freeze_config::UpdateFreezeConfig;
 use armature::update_freeze_exempt_types::UpdateFreezeExemptTypes;
 use armature::update_metadata::UpdateMetadata;
 use armature::update_proposal_config::UpdateProposalConfig;
+use armature::version;
+use std::internal::{Self, Permit};
 use std::string::String;
 use std::type_name::{Self, TypeName};
 use sui::dynamic_field as df;
@@ -86,6 +89,39 @@ const EEnableQuorumTooLow: u64 = 26;
 const EUpdateConfigQuorumTooLow: u64 = 27;
 /// The type is one of the core undisableable types (`is_undisableable_type`).
 const EUndisableableType: u64 = 28;
+/// A type that belongs to the other governance model: a roster type (SetBoard,
+/// AddMember, RemoveMember, BatchAddMembers, BatchRemoveMembers) on a staked
+/// OU, or SetStakedParams on a Board OU.
+const EWrongGovernanceType: u64 = 29;
+/// A SubOU created with InitStaked. Staked SubOUs are not supported.
+const EStakedSubOU: u64 = 30;
+/// A staked type-admin or SpawnOU config with quorum below
+/// STAKED_ADMIN_TURNOUT_BPS, threshold below 80%, an execution delay under
+/// 2 days, or early pass on.
+const EStakedAdminFloor: u64 = 31;
+/// A config on a staked OU whose expiry_ms exceeds (MAX_VOTING_EPOCHS - 1) days.
+const EStakedExpiryTooLong: u64 = 32;
+/// set_migrating on an OU that is not Active (it is already Migrating).
+const EOUNotActive: u64 = 33;
+/// set_migrating on an OU with no TransferAssets slot. Migrating is
+/// irreversible and TransferAssets is the only type a Migrating OU accepts,
+/// so without it the OU's assets could never be moved out.
+const EMigrationNeedsTransferAssets: u64 = 34;
+/// A config that is both composable and has a cooldown. Refused wherever a
+/// config is written to a slot (`assert_config_composability`): construction
+/// overrides, `enable_proposal_type` and `update_proposal_config`. The native
+/// vote handlers check first with their own code
+/// (`admin_ops::EComposableCooldownConflict`).
+const EComposableCooldownConflict: u64 = 35;
+/// disable_proposal_type or update_proposal_config on TransferAssets while the
+/// OU is Migrating. It is the only type a Migrating OU accepts, so removing it
+/// or making it unproposable would leave the assets stuck for good. Only a
+/// ticket minted while the OU was Active, or a later step of the composite
+/// that ran SpawnOU, can reach this.
+const EMigrationTypeLocked: u64 = 36;
+/// `pin_subou_controls_at_construction` on a type whose borrow scope does not
+/// hold SubOUControl: pinning it to SubOU controls would restrict nothing.
+const ENoSubOUControlScope: u64 = 37;
 
 // === Constants ===
 
@@ -125,6 +161,22 @@ const WHOLE_BOARD_DEFAULT_APPROVAL_THRESHOLD: u16 = 10_000;
 /// (TYPE_ADMIN, MIGRATE, TREASURY_WITHDRAW, VAULT_BORROW, VAULT_EXTRACT).
 /// Same as the EnableBypassType floor.
 const HIGH_PERMISSION_MIN_THRESHOLD: u16 = 8_000;
+
+/// Least quorum for the type-admin types and SpawnOU on a staked OU. YES from
+/// 80% of all stake would be unreachable once more than 20% sits idle, so a
+/// staked OU instead requires turnout of 40% and 80% YES of votes cast.
+const STAKED_ADMIN_TURNOUT_BPS: u16 = 4_000;
+/// Least approval threshold for the type-admin types and SpawnOU on a staked OU.
+const STAKED_ADMIN_MIN_THRESHOLD: u16 = 8_000;
+/// Least execution delay for the type-admin types and SpawnOU on a staked OU.
+const STAKED_ADMIN_MIN_EXECUTION_DELAY_MS: u64 = 172_800_000; // 2 days
+/// Most expiry_ms on a staked OU: (MAX_VOTING_EPOCHS - 1) days, so the epoch
+/// limit on votes does not cut a voting period short with ~1-day epochs.
+const STAKED_MAX_EXPIRY_MS: u64 = 1_123_200_000; // 13 days
+/// Staked defaults for all other types (see the design's Decisions table).
+const STAKED_DEFAULT_QUORUM: u16 = 1_000;
+const STAKED_DEFAULT_APPROVAL_THRESHOLD: u16 = 5_000;
+const STAKED_DEFAULT_EXECUTION_DELAY_MS: u64 = 86_400_000; // 1 day
 
 // === Enums ===
 
@@ -187,6 +239,9 @@ public struct OU has key, store {
     controller_paused: bool,
     encrypt_epoch: u64,
     entries: vector<ID>,
+    /// Version floor (see `version`): MIN_SUPPORTED at creation, or the
+    /// parent's floor for a SubOU or SpawnOU successor if higher.
+    min_version: u64,
 }
 
 /// Dynamic-field key of a proposal-type slot. Wraps the canonical `TypeName`
@@ -224,6 +279,22 @@ public struct ProposalTypeInit has copy, drop, store {
     config: ProposalConfig,
 }
 
+/// Payload: create a new Board-governance SubOU controlled by this OU, with
+/// `overrides` applied over the default SubOU proposal-type slots (the same
+/// SubOU-blocked-type and config-floor checks as construction). Executed by
+/// `lifecycle_ops::execute_create_configured_subou`.
+///
+/// It lives in `ou`, unlike the other payloads under `sources/types/`, because
+/// it holds `ProposalTypeInit` (defined here) and `ou` must also name it for
+/// its fixed bits and SubOU block: a separate module would be a dependency
+/// cycle.
+public struct CreateConfiguredSubOU has drop, store {
+    name: String,
+    initial_board: vector<address>,
+    metadata_uri: String,
+    overrides: vector<ProposalTypeInit>,
+}
+
 // === Events ===
 
 /// Emitted when a new OU is created.
@@ -241,6 +312,27 @@ public struct OUCreated has copy, drop {
 public struct OUBoardInitialized has copy, drop {
     ou_id: ID,
     initial_members: vector<address>,
+}
+
+/// Emitted immediately after OUCreated for a staked OU, in place of
+/// OUBoardInitialized.
+public struct OUStakedInitialized has copy, drop {
+    ou_id: ID,
+    coin: TypeName,
+    scope: ID,
+    min_quorum: u64,
+    min_vote_power: u64,
+    min_propose_bps: u16,
+    executors: vector<address>,
+}
+
+/// Emitted when SetStakedParams replaces a staked OU's parameters.
+public struct StakedParamsUpdated has copy, drop {
+    ou_id: ID,
+    min_quorum: u64,
+    min_vote_power: u64,
+    min_propose_bps: u16,
+    executors: vector<address>,
 }
 
 /// Emitted whenever a proposal-type slot is added to an OU: at construction
@@ -294,12 +386,53 @@ public fun create(
     metadata_uri: String,
     ctx: &mut TxContext,
 ): ID {
+    create_with_floor(gov_init, name, metadata_uri, version::min_supported(), ctx)
+}
+
+/// `create` with the new OU's version floor raised to `parent_floor`: for a
+/// SpawnOU successor, which inherits its predecessor's floor.
+public(package) fun create_with_floor(
+    gov_init: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    parent_floor: u64,
+    ctx: &mut TxContext,
+): ID {
+    let creator = ctx.sender();
+    create_with_floor_scoped(
+        gov_init,
+        name,
+        metadata_uri,
+        parent_floor,
+        option::none(),
+        creator,
+        ctx,
+    )
+}
+
+/// `create_with_floor` for a SpawnOU successor. `inherited_scope` is the
+/// staked predecessor's scope when the successor is staked with the same coin
+/// (the SpawnOU handler decides); none gives a staked OU its own ID as scope.
+/// The only path that can give an OU an existing scope. The FreezeAdminCap
+/// goes to `freeze_admin`, which the SpawnOU handler takes from the voted
+/// payload, never from the transaction sender.
+public(package) fun create_with_floor_scoped(
+    gov_init: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    parent_floor: u64,
+    inherited_scope: Option<ID>,
+    freeze_admin: address,
+    ctx: &mut TxContext,
+): ID {
     let (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap) = build(
         gov_init,
         name,
         metadata_uri,
         false,
         vector[],
+        parent_floor,
+        inherited_scope,
         ctx,
     );
     let ou_id = object::id(&ou);
@@ -310,7 +443,7 @@ public fun create(
     charter::share(ou_charter);
     emergency::share(freeze);
 
-    emergency::transfer_admin_cap(freeze_admin_cap, ctx.sender());
+    emergency::transfer_admin_cap(freeze_admin_cap, freeze_admin);
 
     ou_id
 }
@@ -324,9 +457,10 @@ public(package) fun create_returning_vault(
     gov_init: &GovernanceTypeInit,
     name: String,
     metadata_uri: String,
+    parent_floor: u64,
     ctx: &mut TxContext,
 ): (ID, capability_vault::CapabilityVault) {
-    create_returning_vault_configured(gov_init, name, metadata_uri, vector[], ctx)
+    create_returning_vault_configured(gov_init, name, metadata_uri, vector[], parent_floor, ctx)
 }
 
 /// Like `create_returning_vault` but applies `config_overrides` over the default
@@ -339,6 +473,7 @@ public(package) fun create_returning_vault_configured(
     name: String,
     metadata_uri: String,
     config_overrides: vector<ProposalTypeInit>,
+    parent_floor: u64,
     ctx: &mut TxContext,
 ): (ID, capability_vault::CapabilityVault) {
     let (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap) = build(
@@ -347,6 +482,8 @@ public(package) fun create_returning_vault_configured(
         metadata_uri,
         false,
         config_overrides,
+        parent_floor,
+        option::none(),
         ctx,
     );
     let ou_id = object::id(&ou);
@@ -370,14 +507,35 @@ public(package) fun create_subou_returning_vault_configured(
     name: String,
     metadata_uri: String,
     config_overrides: vector<ProposalTypeInit>,
+    parent_floor: u64,
+    ctx: &mut TxContext,
+): (OU, emergency::FreezeAdminCap, capability_vault::CapabilityVault) {
+    create_unshared(gov_init, name, metadata_uri, true, config_overrides, parent_floor, ctx)
+}
+
+/// Build an OU and share its treasury, charter and emergency freeze, but
+/// return the OU, its FreezeAdminCap and its CapabilityVault unshared, for
+/// `org`'s builder to wire SubOUControls into the vault and adjust type slots
+/// before sharing. `is_subou` selects the SubOU defaults and the SubOU checks
+/// (Board only, no SubOU-blocked overrides). Share the OU with `share_root`
+/// or `share_subou`. Only callable within the framework package.
+public(package) fun create_unshared(
+    gov_init: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    is_subou: bool,
+    config_overrides: vector<ProposalTypeInit>,
+    parent_floor: u64,
     ctx: &mut TxContext,
 ): (OU, emergency::FreezeAdminCap, capability_vault::CapabilityVault) {
     let (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap) = build(
         gov_init,
         name,
         metadata_uri,
-        true,
+        is_subou,
         config_overrides,
+        parent_floor,
+        option::none(),
         ctx,
     );
 
@@ -396,18 +554,32 @@ public(package) fun create_subou_returning_vault(
     gov_init: &GovernanceTypeInit,
     name: String,
     metadata_uri: String,
+    parent_floor: u64,
     ctx: &mut TxContext,
 ): (OU, emergency::FreezeAdminCap, capability_vault::CapabilityVault) {
-    create_subou_returning_vault_configured(gov_init, name, metadata_uri, vector[], ctx)
+    create_subou_returning_vault_configured(
+        gov_init,
+        name,
+        metadata_uri,
+        vector[],
+        parent_floor,
+        ctx,
+    )
 }
 
 /// Create a new SubOU with Board governance and filtered proposal types.
 /// Returns the un-shared OU and FreezeAdminCap. The caller must set
 /// controller_cap_id via `share_subou()` before sharing.
 /// Companion objects (treasury, vault, charter, emergency) are shared internally.
-/// Hierarchy-altering proposal types (SpawnOU, SpinOutSubOU, CreateSubOU)
-/// and the bypass meta-types are excluded from the SubOU's default slots.
-public fun create_subou(
+/// Hierarchy-altering proposal types (SpawnOU, SpinOutSubOU, CreateSubOU,
+/// CreateConfiguredSubOU) and the bypass meta-types are excluded from the
+/// SubOU's default slots.
+///
+/// Framework-only, like `share_subou`: outside the framework a SubOU can only
+/// be made through CreateSubOU, CreateConfiguredSubOU,
+/// `tribe::create_wired_subou` or the `org` constructors, which bind its
+/// controller. Tests outside the package use `create_subou_for_testing`.
+public(package) fun create_subou(
     gov_init: &GovernanceTypeInit,
     name: String,
     metadata_uri: String,
@@ -419,11 +591,32 @@ public fun create_subou(
 /// Like `create_subou` but applies `config_overrides` over the subou default
 /// slots. Existing types have their config replaced; non-blocked types not yet
 /// enabled are inserted and enabled. Blocked types abort with EBlockedProposalType.
-public fun create_subou_configured(
+/// Framework-only (see `create_subou`).
+public(package) fun create_subou_configured(
     gov_init: &GovernanceTypeInit,
     name: String,
     metadata_uri: String,
     config_overrides: vector<ProposalTypeInit>,
+    ctx: &mut TxContext,
+): (OU, emergency::FreezeAdminCap) {
+    create_subou_configured_with_floor(
+        gov_init,
+        name,
+        metadata_uri,
+        config_overrides,
+        version::min_supported(),
+        ctx,
+    )
+}
+
+/// `create_subou_configured` with the SubOU's version floor raised to
+/// `parent_floor`: a SubOU inherits its parent's floor.
+public(package) fun create_subou_configured_with_floor(
+    gov_init: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    config_overrides: vector<ProposalTypeInit>,
+    parent_floor: u64,
     ctx: &mut TxContext,
 ): (OU, emergency::FreezeAdminCap) {
     let (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap) = build(
@@ -432,6 +625,8 @@ public fun create_subou_configured(
         metadata_uri,
         true,
         config_overrides,
+        parent_floor,
+        option::none(),
         ctx,
     );
 
@@ -443,12 +638,63 @@ public fun create_subou_configured(
     (ou, freeze_admin_cap)
 }
 
-/// Share a SubOU after setting its controller_cap_id.
-/// Consumes the OU by value — can only be called on an un-shared OU.
+/// Share a SubOU after setting its controller_cap_id. Framework-only.
+///
+/// It was `public` through Cycle 7. Sui lets a transaction take an
+/// already-shared object by value as long as it re-shares it, so anyone could
+/// pass a live OU and overwrite its `controller_cap_id`: marking a root OU as
+/// controlled for good, or moving a SubOU's pointer off its bound control
+/// (ARMATURE-45). Its callers (`org`, `tribe`, `lifecycle_ops`) pass only OUs
+/// they have just created.
 #[allow(lint(custom_state_change, share_owned))]
-public fun share_subou(mut ou: OU, controller_cap_id: ID) {
+public(package) fun share_subou(mut ou: OU, controller_cap_id: ID) {
     ou.controller_cap_id = option::some(controller_cap_id);
     transfer::share_object(ou);
+}
+
+/// Share an OU from `create_unshared` as a root OU, with no controller.
+/// Framework-only, like `share_subou`; its caller (`org`) passes only OUs it
+/// has just created.
+#[allow(lint(custom_state_change, share_owned))]
+public(package) fun share_root(ou: OU) {
+    transfer::share_object(ou);
+}
+
+/// Remove the slot of the type named `name` from an OU that is still being
+/// built (not yet shared), with no vote: what a DisableProposalType vote
+/// would do straight after creation. Aborts with EUndisableableType for a
+/// core undisableable type and ETypeNotEnabled for an absent one.
+/// Framework-only: `org`'s builder, on OUs it has just created.
+public(package) fun disable_type_at_construction(self: &mut OU, name: TypeName) {
+    assert!(!is_undisableable_type(&name), EUndisableableType);
+    let ou_id = self.id();
+    remove_slot(&mut self.id, ou_id, name);
+}
+
+/// Set the `borrow_ids` of the type named `name` on an OU that is still being
+/// built to `control_ids`, so its requests may borrow or loan only those
+/// SubOUControls. The type's borrow scope must hold SubOUControl
+/// (ENoSubOUControlScope); `proposal::with_borrow_ids` caps the list and
+/// refuses duplicates. Framework-only: `org`'s builder, which passes the
+/// controls it has just wired into this OU's vault.
+public(package) fun pin_subou_controls_at_construction(
+    self: &mut OU,
+    name: TypeName,
+    control_ids: vector<ID>,
+) {
+    let ou_id = self.id();
+    let entry = self.slot_mut(&name);
+    assert!(
+        entry.config.may_borrow(&type_name_of<capability_vault::SubOUControl>()),
+        ENoSubOUControlScope,
+    );
+    entry.config = entry.config.with_borrow_ids(control_ids);
+    event::emit(TypeSlotConfigUpdated {
+        ou_id,
+        type_name: name.into_string(),
+        display_key: entry.display_key,
+        config: entry.config,
+    });
 }
 
 /// Permissionless cleanup of a Migrating OU.
@@ -465,6 +711,11 @@ public fun destroy(
     charter: charter::Charter,
     freeze: emergency::EmergencyFreeze,
 ) {
+    ou.check_version();
+    treasury.check_version();
+    vault.check_version();
+    charter.check_version();
+    freeze.check_version();
     assert!(ou.status.is_migrating(), ENotMigrating);
     assert!(object::id(&treasury) == ou.treasury_id, ETreasuryIdMismatch);
     assert!(object::id(&vault) == ou.capability_vault_id, EVaultIdMismatch);
@@ -495,6 +746,7 @@ public fun destroy(
         controller_paused: _,
         encrypt_epoch: _,
         entries: _,
+        min_version: _,
     } = ou;
     governance.destroy();
     id.delete();
@@ -510,7 +762,8 @@ public fun status(self: &OU): &OUStatus { &self.status }
 /// Returns the OU's governance configuration.
 public fun governance(self: &OU): &GovernanceConfig { &self.governance }
 
-/// Returns a mutable reference to the governance config. Package-internal only.
+/// Returns a mutable reference to the governance config. Test-only.
+#[test_only]
 public(package) fun governance_mut(self: &mut OU): &mut GovernanceConfig { &mut self.governance }
 
 /// Returns the treasury vault ID.
@@ -545,9 +798,17 @@ public fun entries(self: &OU): &vector<ID> { &self.entries }
 
 /// Returns true if addr is a current board member (encryption grantee).
 /// Former members are not: their roster entry is kept, but closed.
+/// Always false on a staked OU, which has no members: reaching
+/// `min_vote_power` is open to anyone, so holding stake is not membership.
+/// Anything that authorizes by this check (encrypted entries, an OU principal
+/// in a dependent package) admits nobody there. A staked OU acts only through
+/// the ExecutionRequest of a passed proposal.
 public fun is_governance_member(self: &OU, addr: address): bool {
     self.governance.is_board_member(addr)
 }
+
+/// True if this OU is governed by stake.
+public fun is_staked(self: &OU): bool { self.governance.is_staked() }
 
 /// Increment the encryption epoch and emit EncryptionEpochRotated.
 /// Called by set_board_governance (on member removal) and by
@@ -698,7 +959,9 @@ public fun is_framework_type(name: &TypeName): bool {
         || n == type_name_of<SpawnOU>()
         || n == type_name_of<SpinOutSubOU>()
         || n == type_name_of<CreateSubOU>()
+        || n == type_name_of<CreateConfiguredSubOU>()
         || n == type_name_of<TransferAssets>()
+        || n == type_name_of<SetStakedParams>()
 }
 
 /// The fixed permission bits of a framework type: exactly what its handler
@@ -710,14 +973,15 @@ public fun is_framework_type(name: &TypeName): bool {
 /// - SetBoard: BOARD_SET (applies an add/remove diff).
 /// - AddMember, BatchAddMembers: BOARD_ADD. RemoveMember, BatchRemoveMembers: BOARD_REMOVE.
 /// - UpdateMetadata: METADATA (charter::update_metadata).
-/// - EnableProposalType, DisableProposalType, UpdateProposalConfig: TYPE_ADMIN.
+/// - EnableProposalType, DisableProposalType, UpdateProposalConfig,
+/// SetStakedParams: TYPE_ADMIN.
 /// - EnableBypassType: TYPE_ADMIN + VAULT_STORE (stores the new ExternalExecutionCap).
 /// - DisableBypassType: TYPE_ADMIN + VAULT_EXTRACT (extracts the cap to destroy it).
 /// - TransferFreezeAdmin (unfreeze_all), UnfreezeProposalType, UpdateFreezeConfig,
 /// UpdateFreezeExemptTypes: FREEZE (governance changes to the EmergencyFreeze).
 /// - SpawnOU: MIGRATE (set_migrating).
-/// - CreateSubOU: VAULT_STORE + VAULT_EXTRACT (creates and stores a SubOUControl,
-/// stores the SubOU's FreezeAdminCap).
+/// - CreateSubOU, CreateConfiguredSubOU: VAULT_STORE + VAULT_EXTRACT (creates and
+/// stores a SubOUControl, stores the SubOU's FreezeAdminCap).
 /// - SpinOutSubOU: VAULT_BORROW + VAULT_EXTRACT (loans the SubOUControl, then
 /// extracts the FreezeAdminCap and destroys the control).
 /// - TransferAssets: TREASURY_WITHDRAW + VAULT_EXTRACT (moves coins and caps out).
@@ -736,6 +1000,7 @@ public fun framework_permissions(name: &TypeName): u64 {
         n == type_name_of<EnableProposalType>()
             || n == type_name_of<DisableProposalType>()
             || n == type_name_of<UpdateProposalConfig>()
+            || n == type_name_of<SetStakedParams>()
     ) {
         permissions::type_admin()
     } else if (n == type_name_of<EnableBypassType>()) {
@@ -751,7 +1016,7 @@ public fun framework_permissions(name: &TypeName): u64 {
         permissions::emergency_freeze()
     } else if (n == type_name_of<SpawnOU>()) {
         permissions::migrate()
-    } else if (n == type_name_of<CreateSubOU>()) {
+    } else if (n == type_name_of<CreateSubOU>() || n == type_name_of<CreateConfiguredSubOU>()) {
         permissions::vault_store() | permissions::vault_extract()
     } else if (n == type_name_of<SpinOutSubOU>()) {
         permissions::vault_borrow() | permissions::vault_extract()
@@ -787,6 +1052,21 @@ fun with_fixed_permissions(name: &TypeName, config: ProposalConfig): ProposalCon
     config.with_permissions(fixed).with_borrow_scope(fixed_scope)
 }
 
+/// A type with a cooldown may not be composable: a composite would run it
+/// once per step with no cooldown check. Checked by every non-test writer of
+/// a slot config (EComposableCooldownConflict), so `composite::advance_step`
+/// never meets such a config.
+fun assert_config_composability(config: &ProposalConfig) {
+    assert!(config.cooldown_ms() == 0 || !config.composable_allowed(), EComposableCooldownConflict);
+}
+
+/// Abort EMigrationTypeLocked if `name` is TransferAssets and the OU is
+/// Migrating: `set_migrating` requires the slot, and nothing may take it away
+/// or change it afterwards.
+fun assert_migration_type_kept(self: &OU, name: &TypeName) {
+    assert!(!self.status.is_migrating() || !is_migration_allowed_type(name), EMigrationTypeLocked);
+}
+
 /// Abort with EThresholdBelowMinimum unless a config's approval_threshold
 /// meets both the type's own floor (`min_approval_threshold_for_type`) and the
 /// floor of the bits it holds (`permission_floor`). Every path that stores a
@@ -806,10 +1086,18 @@ fun with_fixed_permissions(name: &TypeName, config: ProposalConfig): ProposalCon
 /// rewrite any enabled type's quorum and threshold, e.g. make a
 /// treasury-withdrawing type single-vote, which is a grant of power as real as
 /// enabling a type.
-fun assert_config_floors(name: &TypeName, config: &ProposalConfig) {
+///
+/// On a staked OU (`is_staked`) the three whole-board rules are replaced by the
+/// staked type-admin rule (`assert_staked_floors`), and every config's
+/// expiry_ms is capped (EStakedExpiryTooLong).
+fun assert_config_floors(name: &TypeName, config: &ProposalConfig, is_staked: bool) {
     let threshold = config.approval_threshold();
     assert!(threshold >= min_approval_threshold_for_type(name), EThresholdBelowMinimum);
     assert!(threshold >= permission_floor(config.permissions()), EThresholdBelowMinimum);
+    if (is_staked) {
+        assert_staked_floors(name, config);
+        return
+    };
     if (*name == type_name_of<EnableBypassType>()) {
         assert!(
             (config.quorum() as u64) * (threshold as u64)
@@ -833,14 +1121,72 @@ fun assert_config_floors(name: &TypeName, config: &ProposalConfig) {
     };
 }
 
+/// The staked rules: expiry_ms at most STAKED_MAX_EXPIRY_MS for every type,
+/// and for the type-admin types and SpawnOU (`is_staked_admin_type`) quorum at
+/// least STAKED_ADMIN_TURNOUT_BPS, threshold at least 80%, an execution delay
+/// of at least 2 days and no early pass. A constant, so no vote can lower it.
+/// Passing such a config implies YES of at least 80% x 40% = 32% of total
+/// stake, which `external_execution` re-checks for EnableBypassType.
+fun assert_staked_floors(name: &TypeName, config: &ProposalConfig) {
+    assert!(config.expiry_ms() <= STAKED_MAX_EXPIRY_MS, EStakedExpiryTooLong);
+    if (is_staked_admin_type(name)) {
+        assert!(
+            config.quorum() >= STAKED_ADMIN_TURNOUT_BPS
+                && config.approval_threshold() >= STAKED_ADMIN_MIN_THRESHOLD
+                && config.execution_delay_ms() >= STAKED_ADMIN_MIN_EXECUTION_DELAY_MS
+                && !config.early_pass(),
+            EStakedAdminFloor,
+        );
+    };
+}
+
+/// The types the staked type-admin rule covers: EnableProposalType,
+/// EnableBypassType, UpdateProposalConfig, SetStakedParams and SpawnOU.
+public fun is_staked_admin_type(name: &TypeName): bool {
+    let n = *name;
+    n == type_name_of<EnableProposalType>()
+        || n == type_name_of<EnableBypassType>()
+        || n == type_name_of<UpdateProposalConfig>()
+        || n == type_name_of<SetStakedParams>()
+        || n == type_name_of<SpawnOU>()
+}
+
+/// Board roster types: never enabled on a staked OU.
+public fun is_roster_type(name: &TypeName): bool {
+    let n = *name;
+    n == type_name_of<SetBoard>()
+        || n == type_name_of<AddMember>()
+        || n == type_name_of<RemoveMember>()
+        || n == type_name_of<BatchAddMembers>()
+        || n == type_name_of<BatchRemoveMembers>()
+}
+
+/// Abort EWrongGovernanceType if `name` belongs to the other governance model.
+fun assert_type_fits_governance(name: &TypeName, is_staked: bool) {
+    if (is_staked) {
+        assert!(!is_roster_type(name), EWrongGovernanceType);
+    } else {
+        assert!(*name != type_name_of<SetStakedParams>(), EWrongGovernanceType);
+    };
+}
+
+public fun staked_admin_turnout_bps(): u16 { STAKED_ADMIN_TURNOUT_BPS }
+
+public fun staked_max_expiry_ms(): u64 { STAKED_MAX_EXPIRY_MS }
+
+public fun staked_admin_min_execution_delay_ms(): u64 { STAKED_ADMIN_MIN_EXECUTION_DELAY_MS }
+
 /// Abort unless a request of type `P` may change a type's grant from
-/// (`old`, `old_scope`) to (`new`, `new_scope`): its permission bits and its
-/// borrow scope. No change passes. A privileged (controller) request passes.
+/// (`old`, `old_scope`, `old_ids`) to (`new`, `new_scope`, `new_ids`): its
+/// permission bits, its borrow scope and its borrow IDs. No change passes. A
+/// privileged (controller) request passes.
 /// Otherwise `P` must be EnableProposalType, EnableBypassType or
 /// UpdateProposalConfig (EPermissionChangeNotAllowed), and the floor of the
 /// bits being added must not exceed `P`'s own approval floor
 /// (EGrantFloorNotMet): the vote that grants a power is held to at least that
-/// power's floor. A scope change counts as a VAULT_BORROW grant for the floor.
+/// power's floor. A scope or borrow-ID change counts as a VAULT_BORROW grant
+/// for the floor, whether it widens or narrows (clearing the IDs widens).
+/// Borrow IDs compare as a set: reordering them is no change.
 /// All three meta-types sit at the 80% floor today, so this holds by
 /// construction; the check keeps it true if a floor is ever lowered.
 ///
@@ -850,9 +1196,11 @@ fun assert_may_change_permissions<P>(
     new: u64,
     old_scope: &vector<TypeName>,
     new_scope: &vector<TypeName>,
+    old_ids: &vector<ID>,
+    new_ids: &vector<ID>,
     req: &ExecutionRequest<P>,
 ) {
-    let scope_changed = old_scope != new_scope;
+    let scope_changed = old_scope != new_scope || !proposal::same_borrow_ids(old_ids, new_ids);
     if ((old == new && !scope_changed) || req.req_is_privileged()) return;
     let granter = type_name_of<P>();
     assert!(
@@ -876,6 +1224,36 @@ fun assert_may_change_permissions<P>(
 public fun assert_controller<P>(self: &OU, req: &ExecutionRequest<P>) {
     assert!(self.id() == req.req_ou_id(), EOUIdMismatch);
     assert!(req.req_is_privileged(), ENotPrivileged);
+}
+
+// === CreateConfiguredSubOU payload ===
+
+public fun new_create_configured_subou(
+    name: String,
+    initial_board: vector<address>,
+    metadata_uri: String,
+    overrides: vector<ProposalTypeInit>,
+): CreateConfiguredSubOU {
+    CreateConfiguredSubOU { name, initial_board, metadata_uri, overrides }
+}
+
+public fun ccs_name(self: &CreateConfiguredSubOU): &String { &self.name }
+
+public fun ccs_initial_board(self: &CreateConfiguredSubOU): &vector<address> {
+    &self.initial_board
+}
+
+public fun ccs_metadata_uri(self: &CreateConfiguredSubOU): &String { &self.metadata_uri }
+
+public fun ccs_overrides(self: &CreateConfiguredSubOU): &vector<ProposalTypeInit> {
+    &self.overrides
+}
+
+/// `Permit<CreateConfiguredSubOU>` for its handler in `lifecycle_ops`: the only
+/// way to spend or close an `ExecutionTicket<CreateConfiguredSubOU>` (see
+/// `proposal::ticket_request`). Here because only the defining module can mint it.
+public(package) fun create_configured_subou_permit(): Permit<CreateConfiguredSubOU> {
+    internal::permit()
 }
 
 // === Proposal-type registry: ProposalTypeInit ===
@@ -905,6 +1283,8 @@ public fun set_board_governance<P>(
     to_remove: vector<address>,
     req: &ExecutionRequest<P>,
 ) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::board_set(), req);
     let any_removed = !to_remove.is_empty();
     self.governance.set_board(to_add, to_remove);
@@ -920,6 +1300,8 @@ public fun add_board_member_governance<P>(
     member: address,
     req: &ExecutionRequest<P>,
 ) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::board_add(), req);
     self.governance.add_board_member(member);
 }
@@ -945,6 +1327,8 @@ public fun add_board_members_governance<P>(
     new_members: vector<address>,
     req: &ExecutionRequest<P>,
 ): (vector<address>, vector<address>) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::board_add(), req);
     self.governance.add_board_members(new_members)
 }
@@ -957,6 +1341,8 @@ public fun remove_board_member_governance<P>(
     member: address,
     req: &ExecutionRequest<P>,
 ) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::board_remove(), req);
     self.governance.remove_board_member(member);
     self.increment_encrypt_epoch();
@@ -970,6 +1356,8 @@ public fun remove_board_members_governance<P>(
     members: vector<address>,
     req: &ExecutionRequest<P>,
 ): vector<address> {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::board_remove(), req);
     let removed = self.governance.remove_board_members(members);
     self.increment_encrypt_epoch();
@@ -981,8 +1369,11 @@ public fun remove_board_members_governance<P>(
 /// config misses a floor (`assert_config_floors`), if it holds permission
 /// bits that `P` may not grant (`assert_may_change_permissions`), or with
 /// EBlockedProposalType if this OU has a controller and `NewType` is
-/// SubOU-blocked (`is_subou_blocked_type`). The native handlers check the
-/// blocked rule first; checking it here holds it for every TYPE_ADMIN caller.
+/// SubOU-blocked (`is_subou_blocked_type`), or with EComposableCooldownConflict
+/// if the config is composable and has a cooldown. The native handlers check
+/// the blocked and composability rules first; checking them here holds them
+/// for every TYPE_ADMIN caller, including SpinOutSubOU's configs and
+/// extension types.
 /// Requires TYPE_ADMIN (`assert_permitted`).
 public fun enable_proposal_type<NewType, P>(
     self: &mut OU,
@@ -990,15 +1381,28 @@ public fun enable_proposal_type<NewType, P>(
     config: ProposalConfig,
     req: &ExecutionRequest<P>,
 ) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::type_admin(), req);
     let name = type_name_of<NewType>();
     assert!(
         self.controller_cap_id.is_none() || !is_subou_blocked_type(&name),
         EBlockedProposalType,
     );
+    let is_staked = self.governance.is_staked();
+    assert_type_fits_governance(&name, is_staked);
     let config = with_fixed_permissions(&name, config);
-    assert_config_floors(&name, &config);
-    assert_may_change_permissions(0, config.permissions(), &vector[], &config.borrow_scope(), req);
+    assert_config_floors(&name, &config, is_staked);
+    assert_config_composability(&config);
+    assert_may_change_permissions(
+        0,
+        config.permissions(),
+        &vector[],
+        &config.borrow_scope(),
+        &vector[],
+        &config.borrow_ids(),
+        req,
+    );
     let ou_id = self.id();
     add_slot(&mut self.id, ou_id, new_type_init<NewType>(display_key, config));
 }
@@ -1012,18 +1416,24 @@ public fun enable_proposal_type<NewType, P>(
 /// Aborts with EUndisableableType for a core undisableable type
 /// (`is_undisableable_type`). The native handlers check this first; checking
 /// it here holds it for every TYPE_ADMIN caller.
+/// Aborts with EMigrationTypeLocked for TransferAssets on a Migrating OU.
 /// Requires TYPE_ADMIN (`assert_permitted`).
 public fun disable_proposal_type<P>(self: &mut OU, name: TypeName, req: &ExecutionRequest<P>) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::type_admin(), req);
     assert!(!is_undisableable_type(&name), EUndisableableType);
+    self.assert_migration_type_kept(&name);
     let ou_id = self.id();
     remove_slot(&mut self.id, ou_id, name);
 }
 
 /// Replace the ProposalConfig of the type named `name`.
 /// Aborts with ETypeNotEnabled if absent, if the new config misses a floor
-/// (`assert_config_floors`), or if it changes the type's permission bits in a
-/// way `P` may not (`assert_may_change_permissions`).
+/// (`assert_config_floors`), if it changes the type's permission bits in a
+/// way `P` may not (`assert_may_change_permissions`), with
+/// EComposableCooldownConflict if it is composable and has a cooldown, and
+/// with EMigrationTypeLocked for TransferAssets on a Migrating OU.
 /// Requires TYPE_ADMIN (`assert_permitted`).
 public fun update_proposal_config<P>(
     self: &mut OU,
@@ -1031,20 +1441,26 @@ public fun update_proposal_config<P>(
     new_config: ProposalConfig,
     req: &ExecutionRequest<P>,
 ) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::type_admin(), req);
+    self.assert_migration_type_kept(&name);
     assert!(
         !is_framework_type(&name)
             || (new_config.permissions() == framework_permissions(&name)
                 && new_config.borrow_scope() == framework_borrow_scope(&name)),
         EFixedPermissions,
     );
-    assert_config_floors(&name, &new_config);
+    assert_config_floors(&name, &new_config, self.governance.is_staked());
+    assert_config_composability(&new_config);
     let old = self.slot(&name).config;
     assert_may_change_permissions(
         old.permissions(),
         new_config.permissions(),
         &old.borrow_scope(),
         &new_config.borrow_scope(),
+        &old.borrow_ids(),
+        &new_config.borrow_ids(),
         req,
     );
     let ou_id = self.id();
@@ -1058,9 +1474,35 @@ public fun update_proposal_config<P>(
     });
 }
 
+/// Replace a staked OU's minimum quorum, minimum vote power, minimum propose
+/// share and executors (SetStakedParams). Aborts on a Board OU and on the
+/// checks of `governance::init_staked`. Requires TYPE_ADMIN (`assert_permitted`).
+public fun set_staked_params<P>(
+    self: &mut OU,
+    min_quorum: u64,
+    min_vote_power: u64,
+    min_propose_bps: u16,
+    executors: vector<address>,
+    req: &ExecutionRequest<P>,
+) {
+    self.check_version_mut();
+    req.check_request_version();
+    self.assert_permitted(permissions::type_admin(), req);
+    self.governance.set_staked_params(min_quorum, min_vote_power, min_propose_bps, executors);
+    event::emit(StakedParamsUpdated {
+        ou_id: self.id(),
+        min_quorum,
+        min_vote_power,
+        min_propose_bps,
+        executors,
+    });
+}
+
 /// Pause or resume proposal execution on this OU.
 /// Requires PAUSE (`assert_permitted`).
 public fun set_execution_paused<P>(self: &mut OU, paused: bool, req: &ExecutionRequest<P>) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::pause(), req);
     self.execution_paused = paused;
 }
@@ -1068,6 +1510,8 @@ public fun set_execution_paused<P>(self: &mut OU, paused: bool, req: &ExecutionR
 /// Set or clear controller-initiated pause on this SubOU.
 /// Controller override only: requires a privileged request (`assert_controller`).
 public fun set_controller_paused<P>(self: &mut OU, paused: bool, req: &ExecutionRequest<P>) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_controller(req);
     self.controller_paused = paused;
 }
@@ -1076,15 +1520,24 @@ public fun set_controller_paused<P>(self: &mut OU, paused: bool, req: &Execution
 /// Resets controller_cap_id to none and controller_paused to false.
 /// Controller override only: requires a privileged request (`assert_controller`).
 public fun clear_controller<P>(self: &mut OU, req: &ExecutionRequest<P>) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_controller(req);
     self.controller_cap_id = option::none();
     self.controller_paused = false;
 }
 
 /// Transition the OU to Migrating status (irreversible).
-/// Requires MIGRATE (`assert_permitted`).
+/// Requires MIGRATE (`assert_permitted`), an Active OU (EOUNotActive: a ticket
+/// minted while Active must not migrate it a second time), and a TransferAssets
+/// slot (EMigrationNeedsTransferAssets): it is the only type a Migrating OU
+/// accepts, so without it the OU's assets would be stuck for good.
 public fun set_migrating<P>(self: &mut OU, successor_ou_id: ID, req: &ExecutionRequest<P>) {
+    self.check_version_mut();
+    req.check_request_version();
     self.assert_permitted(permissions::migrate(), req);
+    assert!(self.status.is_active(), EOUNotActive);
+    assert!(self.is_type_enabled<TransferAssets>(), EMigrationNeedsTransferAssets);
     self.status = OUStatus::Migrating { successor_ou_id };
 }
 
@@ -1102,6 +1555,8 @@ public fun borrow_type_state<P, S: store>(self: &OU): &S {
 
 /// Borrow mutable reference to type state. Requires ExecutionRequest for authorization.
 public fun borrow_type_state_mut<P, S: store>(self: &mut OU, req: &ExecutionRequest<P>): &mut S {
+    self.check_version_mut();
+    req.check_request_version();
     assert!(self.id() == req.req_ou_id(), EOUIdMismatch);
     df::borrow_mut(&mut self.id, type_name::with_defining_ids<P>())
 }
@@ -1109,12 +1564,16 @@ public fun borrow_type_state_mut<P, S: store>(self: &mut OU, req: &ExecutionRequ
 /// Initialize type state for proposal type P (lazy-init on first execution).
 /// Requires ExecutionRequest for authorization.
 public fun init_type_state<P, S: store>(self: &mut OU, state: S, req: &ExecutionRequest<P>) {
+    self.check_version_mut();
+    req.check_request_version();
     assert!(self.id() == req.req_ou_id(), EOUIdMismatch);
     df::add(&mut self.id, type_name::with_defining_ids<P>(), state);
 }
 
 /// Remove type state for proposal type P. Requires ExecutionRequest for authorization.
 public fun remove_type_state<P, S: store>(self: &mut OU, req: &ExecutionRequest<P>): S {
+    self.check_version_mut();
+    req.check_request_version();
     assert!(self.id() == req.req_ou_id(), EOUIdMismatch);
     df::remove(&mut self.id, type_name::with_defining_ids<P>())
 }
@@ -1149,6 +1608,7 @@ public fun is_subou_blocked_type(name: &TypeName): bool {
     n == type_name_of<SpawnOU>()
         || n == type_name_of<SpinOutSubOU>()
         || n == type_name_of<CreateSubOU>()
+        || n == type_name_of<CreateConfiguredSubOU>()
         || n == type_name_of<EnableBypassType>()
         || n == type_name_of<DisableBypassType>()
 }
@@ -1169,6 +1629,8 @@ public fun min_approval_threshold_for_type(name: &TypeName): u16 {
         UPDATE_PROPOSAL_CONFIG_MIN_THRESHOLD
     } else if (n == type_name_of<EnableBypassType>()) {
         ENABLE_BYPASS_TYPE_MIN_THRESHOLD
+    } else if (n == type_name_of<SetStakedParams>()) {
+        STAKED_ADMIN_MIN_THRESHOLD
     } else {
         0u16
     }
@@ -1185,6 +1647,8 @@ fun build(
     metadata_uri: String,
     is_subou: bool,
     overrides: vector<ProposalTypeInit>,
+    parent_floor: u64,
+    inherited_scope: Option<ID>,
     ctx: &mut TxContext,
 ): (
     OU,
@@ -1197,26 +1661,33 @@ fun build(
     assert!(name.length() > 0, EInvalidName);
 
     let creator = ctx.sender();
-
-    // Build governance config from init payload (Board only for now)
-    let governance = governance::new_board(gov_init, ctx);
-    let initial_members = gov_init.init_members();
+    let is_staked = gov_init.init_is_staked();
+    assert!(!is_staked || !is_subou, EStakedSubOU);
 
     // Create a placeholder OU ID so companion objects can reference it
     let ou_uid = object::new(ctx);
     let ou_id = ou_uid.to_inner();
 
+    // Build governance config from init payload. A staked OU's scope is its
+    // own ID unless the SpawnOU handler passed its predecessor's.
+    let governance = if (is_staked) {
+        governance::new_staked(gov_init, inherited_scope.destroy_with_default(ou_id))
+    } else {
+        governance::new_board(gov_init, ctx)
+    };
+    let min_version = version::floor_for_new(parent_floor);
+
     // Create companion objects
-    let treasury = treasury_vault::new(ou_id, ctx);
+    let treasury = treasury_vault::new(ou_id, min_version, ctx);
     let treasury_id = object::id(&treasury);
 
-    let cap_vault = capability_vault::new(ou_id, ctx);
+    let cap_vault = capability_vault::new(ou_id, min_version, ctx);
     let capability_vault_id = object::id(&cap_vault);
 
-    let ou_charter = charter::new(ou_id, name, metadata_uri, ctx);
+    let ou_charter = charter::new(ou_id, name, metadata_uri, min_version, ctx);
     let charter_id = object::id(&ou_charter);
 
-    let freeze = emergency::new(ou_id, ctx);
+    let freeze = emergency::new(ou_id, min_version, ctx);
     let emergency_freeze_id = object::id(&freeze);
 
     let freeze_admin_cap = emergency::new_admin_cap(ou_id, ctx);
@@ -1234,6 +1705,7 @@ fun build(
         controller_paused: false,
         encrypt_epoch: 0,
         entries: vector[],
+        min_version,
     };
 
     event::emit(OUCreated {
@@ -1244,16 +1716,28 @@ fun build(
         emergency_freeze_id,
         creator,
     });
-    event::emit(OUBoardInitialized { ou_id, initial_members });
+    if (is_staked) {
+        event::emit(OUStakedInitialized {
+            ou_id,
+            coin: ou.governance.staked_coin(),
+            scope: ou.governance.staked_scope(),
+            min_quorum: ou.governance.min_quorum(),
+            min_vote_power: ou.governance.min_vote_power(),
+            min_propose_bps: ou.governance.min_propose_bps(),
+            executors: ou.governance.executors(),
+        });
+    } else {
+        event::emit(OUBoardInitialized { ou_id, initial_members: gov_init.init_members() });
+    };
 
     // Seed the registry: defaults first, then construction-time overrides.
-    let defaults = default_type_inits(is_subou);
+    let defaults = if (is_staked) default_type_inits_staked() else default_type_inits(is_subou);
     let mut i = 0;
     while (i < defaults.length()) {
         add_slot(&mut ou.id, ou_id, defaults[i]);
         i = i + 1;
     };
-    apply_type_overrides(&mut ou.id, ou_id, overrides, is_subou);
+    apply_type_overrides(&mut ou.id, ou_id, overrides, is_subou, is_staked);
 
     (ou, treasury, cap_vault, ou_charter, freeze, freeze_admin_cap)
 }
@@ -1280,6 +1764,67 @@ fun default_type_inits(is_subou: bool): vector<ProposalTypeInit> {
     v.push_back(default_init<UnfreezeProposalType>(b"UnfreezeProposalType"));
     v.push_back(default_init<CompositePayload>(b"Composite"));
     v
+}
+
+/// Default slots of a staked OU: the Board defaults without the roster types,
+/// plus SetStakedParams. SpawnOU and TransferAssets are not seeded: a migration
+/// starts with type-admin votes enabling TransferAssets, then SpawnOU.
+fun default_type_inits_staked(): vector<ProposalTypeInit> {
+    vector[
+        default_init_staked<UpdateMetadata>(b"CharterUpdate"),
+        default_init_staked<EnableProposalType>(b"EnableProposalType"),
+        default_init_staked<EnableBypassType>(b"EnableBypassType"),
+        default_init_staked<DisableBypassType>(b"DisableBypassType"),
+        default_init_staked<DisableProposalType>(b"DisableProposalType"),
+        default_init_staked<UpdateProposalConfig>(b"UpdateProposalConfig"),
+        default_init_staked<SetStakedParams>(b"SetStakedParams"),
+        default_init_staked<TransferFreezeAdmin>(b"TransferFreezeAdmin"),
+        default_init_staked<UnfreezeProposalType>(b"UnfreezeProposalType"),
+        default_init_staked<CompositePayload>(b"Composite"),
+    ]
+}
+
+fun default_init_staked<T>(display_key: vector<u8>): ProposalTypeInit {
+    let name = type_name_of<T>();
+    ProposalTypeInit {
+        type_name: name,
+        display_key: display_key.to_ascii_string(),
+        config: config_for_type_staked(&name),
+    }
+}
+
+/// Staked default config for a type. Type-admin types and SpawnOU: quorum
+/// STAKED_ADMIN_TURNOUT_BPS, threshold 80%, 2-day execution delay, 7-day
+/// voting. All other types: quorum 10%, threshold 50% (raised to the type's
+/// own floor and the floor of its bits, so 80% for a high-impact bit), 7-day
+/// voting, 1-day execution delay. Early pass is off everywhere; composability
+/// matches the Board defaults.
+public fun config_for_type_staked(name: &TypeName): ProposalConfig {
+    let bits = framework_permissions(name);
+    let (quorum, approval_threshold, delay) = if (is_staked_admin_type(name)) {
+        (STAKED_ADMIN_TURNOUT_BPS, STAKED_ADMIN_MIN_THRESHOLD, STAKED_ADMIN_MIN_EXECUTION_DELAY_MS)
+    } else {
+        (
+            STAKED_DEFAULT_QUORUM,
+            STAKED_DEFAULT_APPROVAL_THRESHOLD
+                .max(min_approval_threshold_for_type(name))
+                .max(permission_floor(bits)),
+            STAKED_DEFAULT_EXECUTION_DELAY_MS,
+        )
+    };
+    let n = *name;
+    let composable = n == type_name_of<UpdateMetadata>() || n == type_name_of<EnableProposalType>();
+    proposal::new_config(
+        quorum,
+        approval_threshold,
+        DEFAULT_PROPOSE_THRESHOLD,
+        DEFAULT_EXPIRY_MS,
+        delay,
+        DEFAULT_COOLDOWN_MS,
+    )
+        .with_composable_allowed(composable)
+        .with_permissions(bits)
+        .with_borrow_scope(framework_borrow_scope(name))
 }
 
 fun default_init<T>(display_key: vector<u8>): ProposalTypeInit {
@@ -1339,19 +1884,21 @@ fun config_for_type(name: &TypeName): ProposalConfig {
 
 /// Apply `overrides` to an already-seeded registry.
 /// - Type already enabled: replace its ProposalConfig, preserving composable_allowed,
-/// permissions and borrow_scope.
+/// permissions, borrow_scope and borrow_ids.
 /// The override's display key must equal the slot's (EDisplayKeyMismatch otherwise);
 /// default display keys cannot be renamed at construction time.
 /// - Type not yet enabled: add its slot (enables the type at construction time).
 /// - Type is a SubOU-blocked type AND `check_subou_blocked` is true: abort with
 /// EBlockedProposalType. Pass false for parent OUs, which legitimately have these
 /// types (e.g. CreateSubOU).
-/// - The resulting config misses a floor (`assert_config_floors`): abort.
+/// - The resulting config misses a floor (`assert_config_floors`) or is
+/// composable with a cooldown (`assert_config_composability`): abort.
 fun apply_type_overrides(
     id: &mut UID,
     ou_id: ID,
     overrides: vector<ProposalTypeInit>,
     check_subou_blocked: bool,
+    is_staked: bool,
 ) {
     let mut i = 0;
     while (i < overrides.length()) {
@@ -1360,18 +1907,22 @@ fun apply_type_overrides(
             !check_subou_blocked || !is_subou_blocked_type(&init.type_name),
             EBlockedProposalType,
         );
+        assert_type_fits_governance(&init.type_name, is_staked);
         if (df::exists(id, TypeSlot { name: init.type_name })) {
             let entry: &mut ProposalType = df::borrow_mut(id, TypeSlot { name: init.type_name });
             assert!(entry.display_key == init.display_key, EDisplayKeyMismatch);
             let composable = entry.config.composable_allowed();
             let permissions = entry.config.permissions();
             let borrow_scope = entry.config.borrow_scope();
+            let borrow_ids = entry.config.borrow_ids();
             let config = init
                 .config
                 .with_composable_allowed(composable)
                 .with_permissions(permissions)
-                .with_borrow_scope(borrow_scope);
-            assert_config_floors(&init.type_name, &config);
+                .with_borrow_scope(borrow_scope)
+                .with_borrow_ids(borrow_ids);
+            assert_config_floors(&init.type_name, &config, is_staked);
+            assert_config_composability(&config);
             entry.config = config;
             event::emit(TypeSlotConfigUpdated {
                 ou_id,
@@ -1385,7 +1936,8 @@ fun apply_type_overrides(
                 display_key: init.display_key,
                 config: with_fixed_permissions(&init.type_name, init.config),
             };
-            assert_config_floors(&init.type_name, &init.config);
+            assert_config_floors(&init.type_name, &init.config, is_staked);
+            assert_config_composability(&init.config);
             add_slot(id, ou_id, init);
         };
         i = i + 1;
@@ -1449,6 +2001,15 @@ public fun test_enable_type<T>(
 }
 
 #[test_only]
+/// Give the OU a TransferAssets slot, which `set_migrating` requires.
+public fun enable_transfer_assets_for_testing(self: &mut OU) {
+    let name = type_name_of<TransferAssets>();
+    let config = proposal::new_config(5_000, 8_000, 0, DEFAULT_EXPIRY_MS, 0, 0);
+    self.test_enable_type<TransferAssets>(b"TransferAssets".to_ascii_string(), config);
+    assert!(self.is_type_name_enabled(&name));
+}
+
+#[test_only]
 /// Replace the config of an already-enabled proposal type `T`, without floor
 /// checks. A framework type keeps its fixed bits, as on every real path.
 public fun test_update_config<T>(self: &mut OU, config: ProposalConfig) {
@@ -1464,8 +2025,49 @@ public fun set_controller_for_testing(self: &mut OU, control_id: ID) {
 }
 
 #[test_only]
+/// `share_subou` for tests outside the framework package, now that it is
+/// `public(package)`.
+public fun share_subou_for_testing(ou: OU, controller_cap_id: ID) {
+    share_subou(ou, controller_cap_id)
+}
+
+/// `create_subou` for tests outside the framework package.
+#[test_only]
+public fun create_subou_for_testing(
+    gov_init: &GovernanceTypeInit,
+    name: String,
+    metadata_uri: String,
+    ctx: &mut TxContext,
+): (OU, emergency::FreezeAdminCap) {
+    create_subou(gov_init, name, metadata_uri, ctx)
+}
+
+#[test_only]
+public fun set_min_version_for_testing(self: &mut OU, min_version: u64) {
+    self.min_version = min_version;
+}
+
+#[test_only]
 /// Disable proposal type `T` on the OU without an ExecutionRequest.
 public fun test_disable_type<T>(self: &mut OU) {
     let ou_id = self.id();
     remove_slot(&mut self.id, ou_id, type_name_of<T>());
+}
+
+// === Version gate (ARMATURE-45, see `version`) ===
+
+/// The oldest framework version allowed to act on this OU.
+public fun min_version(self: &OU): u64 { self.min_version }
+
+/// Raise this OU's floor to the running release's `MIN_SUPPORTED`. Anyone
+/// may call it; it never lowers the floor. Run by the sweep after a security
+/// upgrade.
+public fun enforce_version(self: &mut OU) { self.check_version_mut() }
+
+/// Abort `version::EVersionRetired` if this release is retired for `self`.
+public(package) fun check_version(self: &OU) { version::assert_supported(self.min_version) }
+
+/// `check_version`, then raise the floor to `MIN_SUPPORTED`.
+public(package) fun check_version_mut(self: &mut OU) {
+    self.min_version = version::check_and_raise(object::id(self), self.min_version);
 }

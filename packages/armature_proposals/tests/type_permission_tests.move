@@ -22,17 +22,24 @@ use armature::permissions;
 use armature::proposal::{Self, ProposalConfig};
 use armature::treasury_vault::TreasuryVault;
 use armature::tribe;
+use armature_proposals::adopt_cap::{Self, AdoptCap};
 use armature_proposals::adopt_currency::{Self, AdoptCurrency};
+use armature_proposals::adopt_upgrade_cap::{Self, AdoptUpgradeCap};
 use armature_proposals::burn_coin::{Self, BurnCoin};
+use armature_proposals::coin_pause::{Self, PauseCoin, UnpauseCoin};
 use armature_proposals::configure_mint_allowance::{Self, ConfigureMintAllowance};
 use armature_proposals::controller_batch_add_members::{Self, ControllerBatchAddMembers};
 use armature_proposals::controller_batch_remove_members::{Self, ControllerBatchRemoveMembers};
 use armature_proposals::currency_ops;
+use armature_proposals::deny_addresses::{Self, DenyAddresses, UndenyAddresses};
+use armature_proposals::deny_list_ops;
 use armature_proposals::mint_allowance::{Self, MintAllowance};
 use armature_proposals::mint_coin::{Self, MintCoin};
 use armature_proposals::pause_execution::{Self, PauseSubOUExecution, UnpauseSubOUExecution};
 use armature_proposals::propose_upgrade::{Self, ProposeUpgrade};
 use armature_proposals::reclaim_cap_from_subou::{Self, ReclaimCapFromSubOU};
+use armature_proposals::regulated_coin_for_testing::{Self, REGULATED_COIN_FOR_TESTING as REG};
+use armature_proposals::release_cap::{Self, ReleaseCap};
 use armature_proposals::return_currency_cap::{Self, ReturnCurrencyCap};
 use armature_proposals::send_coin::{Self, SendCoin};
 use armature_proposals::send_coin_to_ou::{Self, SendCoinToOU};
@@ -42,10 +49,12 @@ use armature_proposals::transfer_cap_to_subou::{Self, TransferCapToSubOU};
 use armature_proposals::treasury_ops;
 use armature_proposals::type_permissions;
 use armature_proposals::upgrade_ops;
+use armature_proposals::vault_ops;
 use std::string;
 use std::type_name::TypeName;
 use sui::clock::{Self, Clock};
 use sui::coin::{Self, TreasuryCap};
+use sui::deny_list::{Self, DenyList};
 use sui::package;
 use sui::sui::SUI;
 use sui::test_scenario;
@@ -425,7 +434,207 @@ fun return_currency_cap_grant() { return_currency_cap!(type_permissions::return_
 #[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
 fun return_currency_cap_needs_vault_extract() { return_currency_cap!(0) }
 
+// === Deny list ===
+
+macro fun with_deny_list($f: |&mut DenyList, &mut TxContext|, $ctx: &mut TxContext) {
+    let ctx = $ctx;
+    let mut deny_list = deny_list::new_for_testing(ctx);
+    $f(&mut deny_list, ctx);
+    std::unit_test::destroy(deny_list);
+}
+
+fun reg_scope(): vector<TypeName> { type_permissions::deny_cap_scope<REG>() }
+
+macro fun deny_addresses($bits: u64, $scope: vector<TypeName>) {
+    run!<DenyAddresses<REG>>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {
+        let cap = regulated_coin_for_testing::deny_cap(true, ctx);
+        let cap_id = object::id(&cap);
+        vault.store_cap_for_testing(cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            deny_addresses::new_deny<REG>(cap_id, vector[RECIPIENT]),
+            freeze,
+            clock,
+            ctx,
+        );
+        with_deny_list!(|dl, ctx| {
+            deny_list_ops::execute_deny_addresses<REG>(vault, dl, ticket, ctx);
+            assert!(coin::deny_list_v2_contains_next_epoch<REG>(dl, RECIPIENT));
+        }, ctx);
+    });
+}
+
+#[test]
+fun deny_addresses_grant() { deny_addresses!(type_permissions::deny_list(), reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun deny_addresses_needs_vault_borrow() { deny_addresses!(0, reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
+fun deny_addresses_needs_scope() { deny_addresses!(type_permissions::deny_list(), vector[]) }
+
+macro fun undeny_addresses($bits: u64, $scope: vector<TypeName>) {
+    run!<UndenyAddresses<REG>>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {
+        let mut cap = regulated_coin_for_testing::deny_cap(true, ctx);
+        let cap_id = object::id(&cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            deny_addresses::new_undeny<REG>(cap_id, vector[RECIPIENT]),
+            freeze,
+            clock,
+            ctx,
+        );
+        with_deny_list!(|dl, ctx| {
+            coin::deny_list_v2_add<REG>(dl, &mut cap, RECIPIENT, ctx);
+            vault.store_cap_for_testing(cap);
+            deny_list_ops::execute_undeny_addresses<REG>(vault, dl, ticket, ctx);
+            assert!(!coin::deny_list_v2_contains_next_epoch<REG>(dl, RECIPIENT));
+        }, ctx);
+    });
+}
+
+#[test]
+fun undeny_addresses_grant() { undeny_addresses!(type_permissions::deny_list(), reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun undeny_addresses_needs_vault_borrow() { undeny_addresses!(0, reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
+fun undeny_addresses_needs_scope() { undeny_addresses!(type_permissions::deny_list(), vector[]) }
+
+macro fun pause_coin($bits: u64, $scope: vector<TypeName>) {
+    run!<PauseCoin<REG>>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {
+        let cap = regulated_coin_for_testing::deny_cap(true, ctx);
+        let cap_id = object::id(&cap);
+        vault.store_cap_for_testing(cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            coin_pause::new_pause<REG>(cap_id),
+            freeze,
+            clock,
+            ctx,
+        );
+        with_deny_list!(|dl, ctx| {
+            deny_list_ops::execute_pause_coin<REG>(vault, dl, ticket, ctx);
+            assert!(coin::deny_list_v2_is_global_pause_enabled_next_epoch<REG>(dl));
+        }, ctx);
+    });
+}
+
+#[test]
+fun pause_coin_grant() { pause_coin!(type_permissions::deny_list(), reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun pause_coin_needs_vault_borrow() { pause_coin!(0, reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
+fun pause_coin_needs_scope() { pause_coin!(type_permissions::deny_list(), vector[]) }
+
+macro fun unpause_coin($bits: u64, $scope: vector<TypeName>) {
+    run!<UnpauseCoin<REG>>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {
+        let mut cap = regulated_coin_for_testing::deny_cap(true, ctx);
+        let cap_id = object::id(&cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            coin_pause::new_unpause<REG>(cap_id),
+            freeze,
+            clock,
+            ctx,
+        );
+        with_deny_list!(|dl, ctx| {
+            coin::deny_list_v2_enable_global_pause<REG>(dl, &mut cap, ctx);
+            vault.store_cap_for_testing(cap);
+            deny_list_ops::execute_unpause_coin<REG>(vault, dl, ticket, ctx);
+            assert!(!coin::deny_list_v2_is_global_pause_enabled_next_epoch<REG>(dl));
+        }, ctx);
+    });
+}
+
+#[test]
+fun unpause_coin_grant() { unpause_coin!(type_permissions::deny_list(), reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun unpause_coin_needs_vault_borrow() { unpause_coin!(0, reg_scope()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
+fun unpause_coin_needs_scope() { unpause_coin!(type_permissions::deny_list(), vector[]) }
+
 // === Upgrade ===
+
+macro fun adopt_upgrade_cap($bits: u64) {
+    run!<AdoptUpgradeCap>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
+        let package_id = object::id_from_address(@0xABC1);
+        let cap = package::test_publish(package_id, ctx);
+        let cap_id = object::id(&cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            adopt_upgrade_cap::new(cap_id, package_id),
+            freeze,
+            clock,
+            ctx,
+        );
+        upgrade_ops::execute_adopt_upgrade_cap(vault, cap, ticket);
+        assert!(vault.contains(cap_id));
+    });
+}
+
+#[test]
+fun adopt_upgrade_cap_grant() { adopt_upgrade_cap!(type_permissions::adopt_upgrade_cap()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun adopt_upgrade_cap_needs_vault_store() { adopt_upgrade_cap!(0) }
+
+macro fun adopt_cap($bits: u64) {
+    run!<AdoptCap>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
+        let cap = TestCap { id: object::new(ctx) };
+        let cap_id = object::id(&cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            adopt_cap::new<TestCap>(cap_id),
+            freeze,
+            clock,
+            ctx,
+        );
+        vault_ops::execute_adopt_cap(vault, cap, ticket);
+        assert!(vault.contains(cap_id));
+    });
+}
+
+#[test]
+fun adopt_cap_grant() { adopt_cap!(type_permissions::adopt_cap()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun adopt_cap_needs_vault_store() { adopt_cap!(0) }
+
+macro fun release_cap($bits: u64) {
+    run!<ReleaseCap>($bits, vector[], |ou, _, vault, freeze, clock, _, ctx| {
+        let cap = TestCap { id: object::new(ctx) };
+        let cap_id = object::id(&cap);
+        vault.store_cap_for_testing(cap);
+        let ticket = board_voting::submit_vote_execute(
+            ou,
+            option::none(),
+            release_cap::new<TestCap>(cap_id, RECIPIENT),
+            freeze,
+            clock,
+            ctx,
+        );
+        vault_ops::execute_release_cap<TestCap>(vault, ticket);
+        assert!(!vault.contains(cap_id));
+    });
+}
+
+#[test]
+fun release_cap_grant() { release_cap!(type_permissions::release_cap()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun release_cap_needs_vault_extract() { release_cap!(0) }
 
 macro fun propose_upgrade($bits: u64, $scope: vector<TypeName>) {
     run!<ProposeUpgrade>($bits, $scope, |ou, _, vault, freeze, clock, _, ctx| {

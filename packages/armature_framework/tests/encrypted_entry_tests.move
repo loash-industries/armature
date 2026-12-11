@@ -1280,6 +1280,7 @@ fun test_destroy_with_entries_aborts() {
     {
         let mut ou = scenario.take_shared<OU>();
         let successor_id = object::id_from_address(@0xBEEF);
+        ou.enable_transfer_assets_for_testing();
         let req = proposal::new_execution_request_for_testing<SetBoardWitness>(
             ou.id(),
             object::id_from_address(@0xDEAD),

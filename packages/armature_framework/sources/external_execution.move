@@ -18,7 +18,7 @@
 /// of type `P` execute via this path, regardless of the extension package.
 module armature::external_execution;
 
-use armature::capability_vault::CapabilityVault;
+use armature::capability_vault::{CapabilityVault, SubOUControl};
 use armature::disable_bypass_type::{Self, DisableBypassType};
 use armature::emergency::EmergencyFreeze;
 use armature::enable_bypass_type::{Self, EnableBypassType};
@@ -31,6 +31,7 @@ use std::string::String;
 use std::type_name::{Self, TypeName};
 use sui::clock::Clock;
 use sui::event;
+use sui::package::UpgradeCap;
 
 // === Errors ===
 
@@ -58,6 +59,9 @@ const ECooldownRequiresMutableOU: u64 = 14;
 /// freeze). Checked when the bypass is enabled and again at every mint, so a
 /// later UpdateProposalConfig grant cannot open it either.
 const EBypassForbiddenBits: u64 = 15;
+/// The type's borrow scope holds a type in `bypass_forbidden_scope`. Checked
+/// when the bypass is enabled and again at every mint, like the bits.
+const EBypassForbiddenScope: u64 = 16;
 
 // === Constants ===
 
@@ -67,6 +71,11 @@ const EBypassForbiddenBits: u64 = 15;
 /// holds every stored EnableBypassType config to quorum × threshold ≥ this
 /// floor, so a proposal that passes its vote always clears this check.
 const ENABLE_BYPASS_APPROVAL_FLOOR_BPS: u64 = 8_000;
+
+/// The EnableBypassType execution floor on a staked OU: 80% YES of votes cast
+/// at 40% turnout (`ou::staked_admin_turnout_bps`) implies YES of at least 32%
+/// of total stake, which `ou` holds every staked EnableBypassType config to.
+const STAKED_ENABLE_BYPASS_APPROVAL_FLOOR_BPS: u64 = 3_200;
 
 // Self-bootstrap forbidden types — see `assert_not_bypass_forbidden` below.
 
@@ -82,6 +91,25 @@ public fun bypass_forbidden_bits(): u64 {
         | permissions::migrate()
         | permissions::vault_extract()
         | permissions::emergency_freeze()
+}
+
+/// Capability types a bypass-enabled type may never hold in its borrow scope,
+/// so a bypass request can never borrow or loan one (`capability_vault`
+/// checks the scope on every borrow and loan). A loaned `UpgradeCap` upgrades
+/// a package to code of the executor's choosing; a loaned `SubOUControl`
+/// drives the SubOU. Both stay behind a vote whatever module mints bypass
+/// tickets, since this does not rely on who holds `Permit<P>`.
+///
+/// The list holds only caps that rewrite the framework's rules (`UpgradeCap`
+/// replaces the code that enforces them) or escape them (`SubOUControl`
+/// yields privileged requests that skip the child's bits and scopes). Other
+/// caps a vault may hold, such as `FreezeAdminCap`, `TreasuryCap<T>` or world
+/// `OwnerCap`s, act within the rules and are left out on purpose: an OU may
+/// grant one to a bypass type by an 80% vote, optionally pinned with
+/// `borrow_ids`. Such a bypass is only as safe as the extension's rule for
+/// producing `Permit<P>`, which the OU's config does not control.
+public fun bypass_forbidden_scope(): vector<TypeName> {
+    vector[type_name::with_defining_ids<UpgradeCap>(), type_name::with_defining_ids<SubOUControl>()]
 }
 
 // === Events ===
@@ -145,6 +173,8 @@ public fun ticket_from_cap<P: store>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ExecutionTicket<P> {
+    ou.check_version_mut();
+    freeze.check_version();
     let ticket = ticket_from_cap_core(cap, ou, freeze, metadata_ipfs, payload, clock, false, ctx);
     ou.record_execution(type_name::with_defining_ids<P>(), clock.timestamp_ms());
     ticket
@@ -167,6 +197,8 @@ public fun ticket_from_cap_readonly<P: store>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ExecutionTicket<P> {
+    ou.check_version();
+    freeze.check_version();
     ticket_from_cap_core(cap, ou, freeze, metadata_ipfs, payload, clock, true, ctx)
 }
 
@@ -227,11 +259,19 @@ public fun execute_enable_bypass_type<NewType: store>(
     ticket: ExecutionTicket<EnableBypassType>,
     ctx: &mut TxContext,
 ) {
+    ou.check_version_mut();
+    vault.check_version_mut();
+    ticket.check_ticket_version();
     assert!(ou.id() == ticket.ticket_ou_id(), EOUIdMismatch);
     assert!(vault.ou_id() == ou.id(), EVaultOUMismatch);
 
     assert_not_bypass_forbidden<NewType>();
-    assert_approval_floor_ticket(&ticket, ENABLE_BYPASS_APPROVAL_FLOOR_BPS);
+    let floor = if (ou.is_staked()) {
+        STAKED_ENABLE_BYPASS_APPROVAL_FLOOR_BPS
+    } else {
+        ENABLE_BYPASS_APPROVAL_FLOOR_BPS
+    };
+    assert_approval_floor_ticket(&ticket, floor);
 
     let payload = ticket.ticket_payload();
     let new_type = type_name::with_defining_ids<NewType>();
@@ -243,6 +283,7 @@ public fun execute_enable_bypass_type<NewType: store>(
     // committed. A bypass type with cooldown_ms > 0 must not be composable.
     assert!(config.cooldown_ms() == 0 || !config.composable_allowed(), EComposableCooldownConflict);
     assert_bypass_safe_bits(config.permissions());
+    assert_bypass_safe_scope(&config);
 
     if (ou.controller_cap_id().is_some()) {
         assert!(!ou::is_subou_blocked_type(&new_type), ESubOUBlockedType);
@@ -271,6 +312,9 @@ public fun execute_disable_bypass_type<NewType: store>(
     vault: &mut CapabilityVault,
     ticket: ExecutionTicket<DisableBypassType>,
 ) {
+    ou.check_version_mut();
+    vault.check_version_mut();
+    ticket.check_ticket_version();
     assert!(ou.id() == ticket.ticket_ou_id(), EOUIdMismatch);
     assert!(vault.ou_id() == ou.id(), EVaultOUMismatch);
 
@@ -318,7 +362,9 @@ fun ticket_from_cap_core<P: store>(
     assert!(!ou.is_controller_paused(), EControllerPaused);
 
     let display_key = ou.type_display_key_by_name(&name);
-    assert_bypass_safe_bits(ou.type_config_by_name(&name).permissions());
+    let config = ou.type_config_by_name(&name);
+    assert_bypass_safe_bits(config.permissions());
+    assert_bypass_safe_scope(&config);
     freeze.assert_not_frozen<P>(ou.id(), clock);
 
     let now = clock.timestamp_ms();
@@ -344,9 +390,9 @@ fun ticket_from_cap_core<P: store>(
         ctx.sender(),
         metadata_ipfs,
         &payload,
-        ou.type_config_by_name(&name).permissions(),
-        ou.type_config_by_name(&name).borrow_scope(),
+        ou.type_config_by_name(&name).grant(),
         false,
+        ou.min_version(),
         ctx,
     );
 
@@ -356,6 +402,12 @@ fun ticket_from_cap_core<P: store>(
 /// Abort with EBypassForbiddenBits if `bits` holds any of `bypass_forbidden_bits`.
 fun assert_bypass_safe_bits(bits: u64) {
     assert!(bits & bypass_forbidden_bits() == 0, EBypassForbiddenBits);
+}
+
+/// Abort with EBypassForbiddenScope if `config` may borrow any of
+/// `bypass_forbidden_scope`.
+fun assert_bypass_safe_scope(config: &ProposalConfig) {
+    bypass_forbidden_scope().do!(|t| assert!(!config.may_borrow(&t), EBypassForbiddenScope));
 }
 
 /// Refuse to bypass-enable the bypass meta-types themselves.

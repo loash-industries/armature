@@ -38,6 +38,8 @@ const ENABLE_APPROVAL_FLOOR_BPS: u64 = 8_000;
 
 /// Submit a new proposal for board governance.
 /// Validates: OU is active, type `P` is enabled, proposer is a board member.
+/// Every Board entry point aborts `governance::ENotBoardGovernance` on a
+/// staked OU; staked OUs use `staked_voting`.
 /// The proposal type is identified by `P` itself: its slot on the OU supplies
 /// the ProposalConfig and the display key recorded on the proposal, so a
 /// payload of one type can never be submitted under another type's config.
@@ -49,6 +51,7 @@ public fun submit_proposal<P: store>(
     clock: &Clock,
     ctx: &mut TxContext,
 ) {
+    ou.check_version();
     let name = type_name::with_defining_ids<P>();
     assert_submittable(ou, &name);
 
@@ -69,6 +72,7 @@ public fun submit_proposal<P: store>(
         config,
         ou.governance(),
         true,
+        ou.min_version(),
         clock,
         ctx,
     );
@@ -87,6 +91,9 @@ public fun vote<P: store>(
     clock: &Clock,
     ctx: &TxContext,
 ) {
+    proposal.check_proposal_version_mut();
+    ou.check_version();
+    ou.governance().assert_board();
     assert!(proposal.ou_id() == ou.id(), EOUIdMismatch);
     proposal.record_vote(ou.governance(), approve, clock, ctx);
 }
@@ -123,6 +130,8 @@ public fun submit_vote_execute<P: store>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ExecutionTicket<P> {
+    ou.check_version_mut();
+    freeze.check_version();
     let ticket = submit_vote_execute_core(ou, metadata_ipfs, payload, freeze, clock, false, ctx);
     ou.record_execution(type_name::with_defining_ids<P>(), clock.timestamp_ms());
     ticket
@@ -144,6 +153,8 @@ public fun submit_vote_execute_readonly<P: store>(
     clock: &Clock,
     ctx: &mut TxContext,
 ): ExecutionTicket<P> {
+    ou.check_version();
+    freeze.check_version();
     submit_vote_execute_core(ou, metadata_ipfs, payload, freeze, clock, true, ctx)
 }
 
@@ -160,6 +171,8 @@ public fun ticket_from_vote<P: store>(
     clock: &Clock,
     ctx: &TxContext,
 ): ExecutionTicket<P> {
+    ou.check_version_mut();
+    freeze.check_version();
     let ticket = ticket_from_vote_core(ou, prop, freeze, clock, false, ctx);
     ou.record_execution(type_name::with_defining_ids<P>(), clock.timestamp_ms());
     ticket
@@ -177,6 +190,8 @@ public fun ticket_from_vote_readonly<P: store>(
     clock: &Clock,
     ctx: &TxContext,
 ): ExecutionTicket<P> {
+    ou.check_version();
+    freeze.check_version();
     ticket_from_vote_core(ou, prop, freeze, clock, true, ctx)
 }
 
@@ -235,6 +250,7 @@ fun submit_vote_execute_core<P: store>(
         total_snapshot_weight,
         ou.last_executed_ms_by_name(&name),
         ou.is_execution_paused(),
+        ou.min_version(),
         clock,
         ctx,
     )
@@ -250,6 +266,7 @@ fun ticket_from_vote_core<P: store>(
     readonly: bool,
     ctx: &TxContext,
 ): ExecutionTicket<P> {
+    ou.governance().assert_board();
     let name = type_name::with_defining_ids<P>();
     let is_active = ou.status().is_active();
     let is_migration_ok = ou.status().is_migrating()
@@ -278,8 +295,8 @@ fun ticket_from_vote_core<P: store>(
         ou.governance(),
         last_ms,
         ou.is_execution_paused(),
-        ou.type_config_by_name(&name).permissions(),
-        ou.type_config_by_name(&name).borrow_scope(),
+        ou.type_config_by_name(&name).grant(),
+        ou.min_version(),
         clock,
         ctx,
     );

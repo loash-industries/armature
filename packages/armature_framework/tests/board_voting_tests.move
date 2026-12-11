@@ -2,6 +2,8 @@
 module armature::board_voting_tests;
 
 use armature::board_voting;
+use armature::composite;
+use armature::composite_payload::CompositePayload;
 use armature::emergency::EmergencyFreeze;
 use armature::governance;
 use armature::ou::{Self, OU};
@@ -87,6 +89,7 @@ fun submit_proposal_with_config(
             config,
             ou.governance(),
             ou.status().is_active(),
+            armature::version::min_supported(),
             clock,
             scenario.ctx(),
         );
@@ -535,6 +538,87 @@ fun test_propose_threshold__above_board_weight_aborts() {
     scenario.end();
 }
 
+// === Test 13b: a composite keeps the propose_threshold ===
+
+/// Submit a one-step TestPayload composite as CREATOR.
+fun submit_test_composite(scenario: &mut test_scenario::Scenario, clock: &Clock) {
+    scenario.next_tx(CREATOR);
+    {
+        let ou = scenario.take_shared<OU>();
+        let mut frame = composite::new_frame(ou.id(), scenario.ctx());
+        composite::add_step(&mut frame, &ou, TestPayload { value: 3 });
+        composite::submit_composite(&ou, frame, option::none(), clock, scenario.ctx());
+        test_scenario::return_shared(ou);
+    };
+}
+
+#[test, expected_failure(abort_code = armature::composite::EProposeThresholdNotMet)]
+/// A type no board member may propose alone (propose_threshold 2) may not be
+/// proposed inside a composite either.
+fun test_propose_threshold__composite_keeps_step_threshold() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000_000);
+
+    create_ou_with_members(&mut scenario, vector[CREATOR, MEMBER_B]);
+    enable_test_payload(
+        &mut scenario,
+        proposal::new_config(5_000, 5_000, 2, 3_600_000, 0, 0).with_composable_allowed(true),
+    );
+    submit_test_composite(&mut scenario, &clock);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = armature::composite::EProposeThresholdNotMet)]
+/// The Composite slot's own propose_threshold applies too.
+fun test_propose_threshold__composite_keeps_base_threshold() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000_000);
+
+    create_ou_with_members(&mut scenario, vector[CREATOR, MEMBER_B]);
+    enable_test_payload(
+        &mut scenario,
+        proposal::new_config(5_000, 5_000, 0, 3_600_000, 0, 0).with_composable_allowed(true),
+    );
+    scenario.next_tx(CREATOR);
+    {
+        let mut ou = scenario.take_shared<OU>();
+        ou.test_update_config<CompositePayload>(
+            proposal::new_config(5_000, 5_000, 2, 3_600_000, 0, 0),
+        );
+        test_scenario::return_shared(ou);
+    };
+    submit_test_composite(&mut scenario, &clock);
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test]
+/// A threshold a board member meets (1) still lets the member propose the
+/// composite.
+fun test_propose_threshold__composite_at_board_weight_passes() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000_000);
+
+    create_ou_with_members(&mut scenario, vector[CREATOR, MEMBER_B]);
+    enable_test_payload(
+        &mut scenario,
+        proposal::new_config(5_000, 5_000, 1, 3_600_000, 0, 0).with_composable_allowed(true),
+    );
+    submit_test_composite(&mut scenario, &clock);
+
+    scenario.next_tx(CREATOR);
+    assert!(test_scenario::has_most_recent_shared<Proposal<CompositePayload>>());
+
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
 // =========================================================================
 // Type-slot enforcement tests
 // =========================================================================
@@ -825,6 +909,143 @@ fun ticket_from_vote_readonly__snapshot_cooldown_aborts() {
     };
     ticket_readonly_and_discharge(&mut scenario, &clock);
 
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+// === Minted floor: proposals a retired release created ===
+//
+// A proposal's `minted_floor` is set at creation and never raised. Below
+// MIN_SUPPORTED, only a retired release can have created it, so its votes and
+// tally were counted by retired code. Current code must not vote on or execute
+// it, even after the sweep raised its `min_version`; it can only expire.
+
+/// Mark the shared TestPayload proposal as created by a retired release.
+fun take_stale_minted_proposal(scenario: &test_scenario::Scenario): Proposal<TestPayload> {
+    let mut prop = scenario.take_shared<Proposal<TestPayload>>();
+    prop.set_proposal_minted_floor_for_testing(armature::version::stale_stamp_for_testing());
+    prop
+}
+
+#[test]
+fun minted_floor__new_proposal_is_minted_at_min_supported() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000);
+    passed_test_proposal(&mut scenario, &clock, 0);
+    scenario.next_tx(CREATOR);
+    {
+        let prop = scenario.take_shared<Proposal<TestPayload>>();
+        assert!(prop.proposal_minted_floor() == armature::version::min_supported());
+        assert!(prop.proposal_minted_floor() == prop.proposal_min_version());
+        test_scenario::return_shared(prop);
+    };
+    clock.destroy_for_testing();
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = armature::version::EMintedByRetiredVersion)]
+/// The laundering route: a Passed proposal from a retired release can't be
+/// turned into a current-stamped ticket.
+fun minted_floor__ticket_from_vote_rejects_retired_proposal() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000);
+    passed_test_proposal(&mut scenario, &clock, 0);
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let freeze = scenario.take_shared<EmergencyFreeze>();
+    let prop = take_stale_minted_proposal(&scenario);
+    let _ticket = board_voting::ticket_from_vote(&mut ou, prop, &freeze, &clock, scenario.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = armature::version::EMintedByRetiredVersion)]
+fun minted_floor__ticket_from_vote_readonly_rejects_retired_proposal() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000);
+    passed_test_proposal(&mut scenario, &clock, 0);
+    scenario.next_tx(CREATOR);
+    let ou = scenario.take_shared<OU>();
+    let freeze = scenario.take_shared<EmergencyFreeze>();
+    let prop = take_stale_minted_proposal(&scenario);
+    let _ticket = board_voting::ticket_from_vote_readonly(
+        &ou,
+        prop,
+        &freeze,
+        &clock,
+        scenario.ctx(),
+    );
+    abort
+}
+
+#[test, expected_failure(abort_code = armature::version::EMintedByRetiredVersion)]
+fun minted_floor__vote_rejects_retired_proposal() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let clock = clock::create_for_testing(scenario.ctx());
+    create_ou_with_members(&mut scenario, vector[CREATOR, MEMBER_B]);
+    enable_test_payload(&mut scenario, proposal::new_config(5_000, 5_000, 0, 3_600_000, 0, 0));
+    scenario.next_tx(CREATOR);
+    {
+        let ou = scenario.take_shared<OU>();
+        board_voting::submit_proposal<TestPayload>(
+            &ou,
+            option::none(),
+            TestPayload { value: 7 },
+            &clock,
+            scenario.ctx(),
+        );
+        test_scenario::return_shared(ou);
+    };
+    scenario.next_tx(CREATOR);
+    let ou = scenario.take_shared<OU>();
+    let mut prop = take_stale_minted_proposal(&scenario);
+    board_voting::vote(&mut prop, &ou, true, &clock, scenario.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = armature::version::EMintedByRetiredVersion)]
+/// The sweep raises `min_version` but leaves `minted_floor` alone, so a swept
+/// retired proposal is still refused at execution.
+fun minted_floor__sweep_does_not_launder_retired_proposal() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000);
+    passed_test_proposal(&mut scenario, &clock, 0);
+    scenario.next_tx(CREATOR);
+    {
+        let mut prop = take_stale_minted_proposal(&scenario);
+        let stale = armature::version::stale_stamp_for_testing();
+        prop.set_proposal_min_version_for_testing(stale);
+        proposal::enforce_proposal_version(&mut prop);
+        assert!(prop.proposal_min_version() == armature::version::min_supported());
+        assert!(prop.proposal_minted_floor() == stale);
+        test_scenario::return_shared(prop);
+    };
+    scenario.next_tx(CREATOR);
+    let mut ou = scenario.take_shared<OU>();
+    let freeze = scenario.take_shared<EmergencyFreeze>();
+    let prop = scenario.take_shared<Proposal<TestPayload>>();
+    let _ticket = board_voting::ticket_from_vote(&mut ou, prop, &freeze, &clock, scenario.ctx());
+    abort
+}
+
+#[test]
+/// Cleanup still works: a retired proposal can be deleted once it expires, so
+/// it never blocks anything.
+fun minted_floor__retired_proposal_can_still_expire() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let mut clock = clock::create_for_testing(scenario.ctx());
+    clock.set_for_testing(1_000);
+    passed_test_proposal(&mut scenario, &clock, 0);
+    scenario.next_tx(CREATOR);
+    {
+        let prop = take_stale_minted_proposal(&scenario);
+        // passed at 1_000, no delay, 1-hour expiry
+        clock.set_for_testing(1_000 + 3_600_000);
+        proposal::delete_expired_proposal(prop, &clock);
+    };
     clock.destroy_for_testing();
     scenario.end();
 }

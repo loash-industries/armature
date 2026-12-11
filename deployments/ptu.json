@@ -1,0 +1,63 @@
+{
+  "chainId": "4c78adac",
+  "network": "testnet",
+  "world": "ptu (world-contracts deployments/ptu/world.json, v1.1.26)",
+  "sourceCommit": "cycle-8 after c1a8de2 (this commit)",
+  "packages": {
+    "armature_staking": {
+      "originalId": "0x50e7a54bcf3ebeb9a93f666bfbcf516e3e7507325e5946edf1f7cb626112aed5",
+      "publishedAt": "0x50e7a54bcf3ebeb9a93f666bfbcf516e3e7507325e5946edf1f7cb626112aed5",
+      "upgradeCap": "0x3abae42c1b5de6ab66f5996654a92230a28437731a960cc480bf40c865fcbefe",
+      "version": 1,
+      "digest": "E65KsPudEzGpZaVQ5J3AQXc7oq7mh2XcmXqhHVoLbdvg"
+    },
+    "armature_framework": {
+      "originalId": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
+      "publishedAt": "0xb6ff2424dc2df20d7cab73c0f19d06a7956e73638c2344100b7d7c7fa4b693e5",
+      "upgradeCap": "0x7eb1cba3feb2d2120f82f660e7f51075b077c5723e4e118d697fc49f12eaaee9",
+      "version": 2,
+      "digest": "ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A",
+      "history": [
+        {
+          "version": 1,
+          "publishedAt": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
+          "digest": "81qwcs99RDvkdBDRWsGhHzMyznFi2NWzY4yXwUiJDrbt",
+          "sourceCommit": "66481a6"
+        }
+      ]
+    },
+    "armature_proposals": {
+      "originalId": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
+      "publishedAt": "0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a",
+      "upgradeCap": "0xab99197891441fa3e1a8d34784fdc8d964e0009d4c160aa8d6930927e1cf246d",
+      "version": 3,
+      "digest": "7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL",
+      "history": [
+        {
+          "version": 1,
+          "publishedAt": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
+          "digest": "HL6eUyWFxdR6Z3G7NHxKcS1GgZhzUeKRGqFT7undc3tK",
+          "sourceCommit": "66481a6"
+        },
+        {
+          "version": 2,
+          "publishedAt": "0xbea2e1f4730a553e90891abdb39753ae85d1a12af5940a66d168690d55b38c62",
+          "digest": "2RVNDxfwVVPcREVMQF5YnPJuUCEoCdCAcgS6vTYL8d2m",
+          "sourceCommit": "1fd5621"
+        }
+      ]
+    }
+  },
+  "sharedObjects": {
+    "stakingRegistry": "0x52c1068f90d1aa39b03684451ed8973ed7f201d8e03a2c4a352ca8fda411d331"
+  },
+  "publisher": "0xe788b6ce6a6d972a6cf1fdc30f508de6ab76ccdd182c3f3de7d6663c4243aeab",
+  "mvr": {
+    "armature_framework": {
+      "name": "@armature/ptu-v0",
+      "packageInfo": "0xcfc925b0929c6f8dd71648b0799ff9c27da45303f51fa79313d686cc3784e6c3",
+      "packageInfoDigest": "EHhLMh83zic6gqtD35LHhfLFCWnYjEruHugW6Ka2uRXb",
+      "appCap": null
+    }
+  }
+}

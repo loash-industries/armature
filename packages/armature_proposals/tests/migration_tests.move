@@ -64,6 +64,8 @@ fun spawn_ou_and_destroy_origin_e2e() {
         let mut ou = scenario.take_shared<OU>();
         let config = proposal::new_config(5_000, 5_000, 0, 604_800_000, 0, 0);
         ou.test_enable_type<SpawnOU>(b"SpawnOU".to_ascii_string(), config);
+        // A Migrating OU accepts only TransferAssets, so set_migrating needs it.
+        ou.enable_transfer_assets_for_testing();
         test_scenario::return_shared(ou);
     };
 
@@ -77,6 +79,7 @@ fun spawn_ou_and_destroy_origin_e2e() {
             governance::init_board(vector[CREATOR, MEMBER_B]),
             string::utf8(b"Successor OU"),
             string::utf8(b"https://example.com/successor.png"),
+            CREATOR,
         );
 
         board_voting::submit_proposal(
@@ -665,6 +668,7 @@ fun migration_with_transfer_assets_e2e() {
             governance::init_board(vector[CREATOR, MEMBER_B]),
             string::utf8(b"Successor OU"),
             string::utf8(b"https://example.com/successor.png"),
+            CREATOR,
         );
         board_voting::submit_proposal(
             &ou,

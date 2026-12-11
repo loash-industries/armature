@@ -1,0 +1,11 @@
+[package]
+name = "armature_staking"
+edition = "2024"
+version = "0.0.1"
+
+[dependencies]
+
+[environments]
+testnet_stillness = "4c78adac"
+# PTU world (world-contracts env ptu, 1.1.26): the cycle-8 code on testnet. MVR @armature/ptu-v0.
+ptu = "4c78adac"

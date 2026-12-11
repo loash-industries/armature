@@ -147,6 +147,15 @@ fun update_proposal_config_needs_type_admin() {
     });
 }
 
+#[test, expected_failure(abort_code = proposal::EPermissionDenied)]
+fun set_staked_params_needs_type_admin() {
+    run!(|ou, _, _, _, _, _| {
+        let r = all_but(ou, permissions::type_admin());
+        ou.set_staked_params(1, 1, 1, vector[], &r);
+        abort 0
+    });
+}
+
 // === ou: lifecycle ===
 
 #[test, expected_failure(abort_code = proposal::EPermissionDenied)]
@@ -279,7 +288,11 @@ fun receive_cap_needs_vault_extract_on_sender() {
 fun receive_cap_from_controller_needs_vault_extract() {
     run!(|ou, _, vault, _, _, ctx| {
         let r = all_but(ou, permissions::vault_extract());
-        let controller_vault = capability_vault::new(ou.id(), ctx);
+        let controller_vault = capability_vault::new(
+            ou.id(),
+            armature::version::min_supported(),
+            ctx,
+        );
         controller::receive_cap_from_controller(
             vault,
             TestCap { id: object::new(ctx) },

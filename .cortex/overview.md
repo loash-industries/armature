@@ -19,12 +19,15 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 | `armature_framework` | Core OU primitive: lifecycle, governance, treasury vault, capability vault, charter, emergency freeze, board voting, proposal execution engine, plus the framework payload types under `sources/types/` and their handlers under `sources/handlers/` (admin, board, member, lifecycle, freeze). Holds every type that changes who may do what; see `docs/package-boundaries.md` |
 | `armature_proposals` | First-party extension: asset-operation payload types and handlers for treasury, currency (incl. the `MintAllowance` bypass allowlist), sub-OU control and upgrades, plus `tribe_setup` (tribe constructors with the controller types enabled). Mechanically a third-party package; no special treatment from the framework |
 | `armature_world_bridge` | EVE Frontier world bridge: tribe-allowlisted AutojoinOU self-join via the bypass path (3 modules) |
+| `armature_staking` | Stakes, delegates and per-scope stake totals for staked governance. Depends on nothing in Armature; the framework depends on it. Made immutable after audit, so it has no version gate. See `docs/staked-governance.md` |
+| `armature_token` | The Armature Network Token (ARMNT), the network's governance token (staked in a `governance::init_staked<ARMNT>` OU), 9 decimals, registered in Sui's coin registry. Open supply: `init` gives the publisher the TreasuryCap (mint and burn) and the MetadataCap; 100,000 ARMNT minted to the publisher at publish; unregulated, no dependencies. Make immutable after publish, then call `coin_registry::finalize_registration`. See `docs/armature-token.md` |
 
 ### Key Modules
 
 - **`ou`** — OU lifecycle, root object, and the proposal-type registry (one dynamic-field slot per enabled type, keyed by the payload's `TypeName`; the root never grows with enabled types)
 - **`proposal`** — Hot-potato proposal execution engine
-- **`governance`** — Board roster: a `Table` of members with join/leave tenures and a `roster_version` that advances on every membership change
+- **`governance`** — `GovernanceConfig` enum, fixed at creation. `Board`: a `Table` of members with join/leave tenures and a `roster_version` that advances on every membership change. `Staked`: coin type, scope (the OU's ID, or a same-coin SpawnOU predecessor's), `min_quorum`, `min_vote_power`, `min_propose_bps` and up to 16 designated executors
+- **`staked_voting`** — Submission, voting, finalization and execution for staked governance; the only framework module that reads `armature_staking` weights
 - **`treasury_vault`** — Coin storage and release (coins only; multicoin assets are held in armature-vault's `DaoReceiptVault`)
 - **`capability_vault`** — Delegated capability management
 - **`charter`** — Governance constitution document
@@ -43,10 +46,34 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 - **Event-only audit for single-PTB executions** — `submit_vote_execute`, `ticket_from_cap` and `privileged_submit` create no `Proposal` object; the proposal ID is minted like an object ID and the lifecycle events are the audit record. Only two-PTB `submit_proposal` shares a `Proposal<P>`
 - **Read-only execution for cooldown-free types** — `submit_vote_execute_readonly` / `ticket_from_vote_readonly` / `ticket_from_cap_readonly` take `&OU` and skip the last-executed write, so single-vote trades leave the OU unmodified and do not serialise on it; `&mut OU` variants remain for types with a cooldown
 - **Snapshot by roster version** — a proposal records the roster version at creation instead of copying the board; its voters are the members at that version, so the Proposal object's size does not depend on board size. `SetBoard` is an add/remove diff because the roster table cannot be enumerated
+- **Staked governance** — delegates vote with stake locked in `armature_staking`, read as the weight at the end of the epoch before the proposal's snapshot epoch; quorum counts the OU's own stake total. Outcomes are decided at the deadline (`finalize`) unless a type opts in to early pass. Type-admin types and SpawnOU need 40% turnout, 80% YES, a 2-day delay and no early pass; Board-only entry points abort on staked OUs
 - **Type-keyed registry** — `submit_proposal<P>` / `submit_vote_execute<P>` / `ticket_from_cap<P>` select the config by `P`'s slot; there is no caller-supplied type key to spoof. Display keys are human labels only, unique per OU, and resolvable back to the type for admin operations
+
+## Org & Tribe Construction
+
+`armature::org` exposes public constructors: `org::create_configured` builds a single-OU org (Board or Staked) with construction-time overrides, and `org::create_org_configured` builds a top OU governed by any `GovernanceTypeInit` with Board Officers and Members SubOUs wired as a tribe. `OrgBuilder` (`org::begin`, `add_subou`, `disable_type<T>`, `pin_to_subous<T>`, `finish`) builds any other shape in one PTB: a top OU (Board or Staked) with Board SubOUs as peers or nested to any depth, each with its own board, overrides, disabled default types, SubOU pins and freeze admin (an address, or the parent's vault as a vote would store it, which SpinOutSubOU needs), so a staked org gets its SubOUs without a post-creation vote. Every SubOU, built or voted, emits `SubOUCreated` and, when configured, `SubOUConfigured` (see `docs/org-builder.md`). `tribe::create_tribe` / `create_tribe_configured` are unchanged-behaviour wrappers over `org` with a Board top OU.
+
+## Proposal Setup
+
+`armature_proposals::tribe_setup` provides `create_org` / `create_org_configured` and `staked_controller_type_inits` (10% turnout, 50% for unpause and cap moves, 80% approval, 1-day delay) for staked top OUs; tribe variants wrap them.
+
+## Borrow scoping
+
+Borrow permissions combine a type-based scope with an optional per-capability ID restriction. `ProposalConfig.borrow_ids` (empty = no ID restriction; non-empty = the capability's object ID must also be listed) is copied onto `ExecutionRequest` at mint on every execution path; controller requests carry none and stay privileged. `proposal::assert_may_borrow` checks scope first (`EBorrowScopeDenied`) then IDs (`EBorrowIdDenied`, code 30); IDs can only narrow, never widen, the type-based scope. Any ID change — including narrowing or clearing — is a grant under the VAULT_BORROW permission rules (meta-types or privileged only; composite typed steps refuse it via `EGrantInComposite`). `UpdateProposalConfig` accepts an optional trailing `borrow_ids` field, applied in `admin_ops` and preserved by `apply_type_overrides`.
+
+## Framework Proposal Types
+
+The framework supports OU-lifecycle proposal types executed by handlers in `lifecycle_ops`. Alongside `CreateSubOU`, the `CreateConfiguredSubOU` type (payload in `ou`) lets a parent OU vote a SubOU into existence with its proposal types pre-enabled and configured via `ProposalTypeInit` overrides. It is a framework type with fixed `VAULT_STORE|VAULT_EXTRACT` bits (80% floor), is blocked inside SubOUs, is not default-enabled or re-enabled by SpinOutSubOU, and is refused as a composite step (`EGrantInComposite`) because its overrides are grants.
+
+## Proposal Types
+
+`armature_proposals` implements vote-gated proposal types executed by OU boards. `adopt_upgrade_cap` (executor `upgrade_ops::execute_adopt_upgrade_cap`) places a package's UpgradeCap into an OU's CapabilityVault (`VAULT_STORE`); the executor passes the cap by value and execution aborts with `ECapIdMismatch`/`EPackageMismatch` unless it is exactly the voted cap of the voted package, emitting `UpgradeCapAdopted`. This is the only production path for storing an UpgradeCap and makes `ProposeUpgrade` (whose executor also aborts with `EPackageMismatch` if the loaned cap does not upgrade `payload.package_id`) usable outside tests. Intended flow: a release sub-OU holds packages' UpgradeCaps with signer-api's address on its board; CI proposes, humans approve.
+
+`armature_proposals` also has a `vault/` module set with the AdoptCap proposal type: a vote takes custody of any key+store object held at an address (payload names the object ID and type; `execute_adopt_cap<T>` aborts on cap-ID or type mismatch). `TreasuryCap<T>` and `UpgradeCap` are refused at construction, keeping AdoptCurrency/AdoptUpgradeCap; `SubOUControl` requires `execute_adopt_subou_control`, which validates the control against the named SubOU and rejects self-control. Emits `CapAdopted` and `SubOUControlAdopted` events; `type_permissions::adopt_cap()` grants `VAULT_STORE`. Opt-in type, not a default slot. ReleaseCap is its inverse: a vote sends one vault cap (payload names ID, type and recipient) to an address through `execute_release_cap<T>`, emitting `CapReleased`; `TreasuryCap<T>` (use ReturnCurrencyCap), `SubOUControl` and `ExternalExecutionCap<P>` are refused at construction.
 
 ## Recent Changes
 
+- **2026-12-05 — staked governance**: new immutable `armature_staking` package and `armature::staked_voting`; `GovernanceConfig` and the proposal snapshot become enums; `SetStakedParams`; staked floors. Fresh framework publish required. See `changelog.md` and `docs/staked-governance.md`.
 - **2026-09-29 — multicoin dependency removed**: `TreasuryVault` holds only coins; the batch multicoin send types are gone. Fresh deploy required. See `changelog.md`.
 - **2026-09-29 — tribe setup and whole-board type admin**: `armature_proposals::tribe_setup` builds a tribe whose parents can use their `SubOUControl`s from creation; enabling a type or changing a type's config now needs YES from 80% of the whole board. See `changelog.md`.
 - **2026-09-26 — package boundaries, borrow scope, bypass-safe bits, authenticated MintAllowance bypass (ROAD-39, ARMATURE-31)**: freeze-governance types move into the framework; `ProposalConfig.borrow_scope` limits `VAULT_BORROW` to named cap types; bypass types may not hold authority-graph bits; `MintAllowance<T>` is minted only through an allowlisted bypass entry. Placement rule in `docs/package-boundaries.md`. See `changelog.md`.

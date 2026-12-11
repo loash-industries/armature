@@ -9,6 +9,7 @@ use armature::emergency::{EmergencyFreeze, FreezeAdminCap};
 use armature::enable_bypass_type::EnableBypassType;
 use armature::enable_proposal_type::EnableProposalType;
 use armature::governance;
+use armature::lifecycle_ops;
 use armature::ou::{Self, OU};
 use armature::proposal;
 use armature::remove_member::RemoveMember;
@@ -362,6 +363,7 @@ fun do_create_parent_and_wired_subou(scenario: &mut test_scenario::Scenario): (I
         &gov,
         string::utf8(b"Parent OU"),
         string::utf8(b"https://example.com/parent.png"),
+        armature::version::min_supported(),
         scenario.ctx(),
     );
     let req = proposal::new_execution_request_for_testing<TestProposal>(parent_id, parent_id);
@@ -396,6 +398,32 @@ fun create_wired_subou_returns_correct_subou_id() {
         test_scenario::return_shared(subou);
     };
 
+    scenario.end();
+}
+
+#[test]
+/// create_wired_subou emits the SubOUCreated and SubOUConfigured events a
+/// CreateConfiguredSubOU vote would, so indexers link it to its parent.
+fun create_wired_subou_emits_the_subou_events() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    let (parent_id, subou_id) = do_create_parent_and_wired_subou(&mut scenario);
+    let created = sui::event::events_by_type<lifecycle_ops::SubOUCreated>();
+    let configured = sui::event::events_by_type<lifecycle_ops::SubOUConfigured>();
+
+    scenario.next_tx(CREATOR);
+    let subou = scenario.take_shared_by_id<OU>(subou_id);
+    let ctrl_id = *subou.controller_cap_id().borrow();
+    test_scenario::return_shared(subou);
+    assert!(
+        created == vector[
+            lifecycle_ops::new_subou_created_for_testing(parent_id, subou_id, ctrl_id),
+        ],
+    );
+    assert!(
+        configured == vector[
+            lifecycle_ops::new_subou_configured_for_testing(parent_id, subou_id, vector[]),
+        ],
+    );
     scenario.end();
 }
 
@@ -520,6 +548,7 @@ fun create_wired_subou_config_override_applied() {
             &gov,
             string::utf8(b"Parent OU"),
             string::utf8(b"https://example.com/parent.png"),
+            armature::version::min_supported(),
             scenario.ctx(),
         );
 
@@ -574,6 +603,7 @@ fun create_wired_subou_new_type_enabled_via_override() {
             &gov,
             string::utf8(b"Parent OU"),
             string::utf8(b"https://example.com/parent.png"),
+            armature::version::min_supported(),
             scenario.ctx(),
         );
 
@@ -624,6 +654,7 @@ fun create_wired_subou_aborts_on_blocked_type() {
             &gov,
             string::utf8(b"Parent OU"),
             string::utf8(b"https://example.com/parent.png"),
+            armature::version::min_supported(),
             scenario.ctx(),
         );
 
@@ -664,6 +695,7 @@ fun create_wired_subou_aborts_on_enable_proposal_type_below_floor() {
             &gov,
             string::utf8(b"Parent OU"),
             string::utf8(b"https://example.com/parent.png"),
+            armature::version::min_supported(),
             scenario.ctx(),
         );
 
@@ -704,6 +736,7 @@ fun create_wired_subou_aborts_on_update_proposal_config_below_floor() {
             &gov,
             string::utf8(b"Parent OU"),
             string::utf8(b"https://example.com/parent.png"),
+            armature::version::min_supported(),
             scenario.ctx(),
         );
 
@@ -745,6 +778,7 @@ fun create_wired_subou_enable_proposal_type_at_floor_passes() {
             &gov,
             string::utf8(b"Parent OU"),
             string::utf8(b"https://example.com/parent.png"),
+            armature::version::min_supported(),
             scenario.ctx(),
         );
 
@@ -1126,6 +1160,7 @@ fun create_wired_subou_preserves_composable_allowed_on_override() {
             &gov,
             string::utf8(b"Parent OU"),
             string::utf8(b"https://example.com/parent.png"),
+            armature::version::min_supported(),
             scenario.ctx(),
         );
 

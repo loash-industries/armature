@@ -1,5 +1,6 @@
-/// Handlers for the framework's OU-lifecycle types: CreateSubOU, SpawnOU,
-/// SpinOutSubOU and TransferAssets. They live in the framework because only
+/// Handlers for the framework's OU-lifecycle types: CreateSubOU,
+/// CreateConfiguredSubOU, SpawnOU, SpinOutSubOU and TransferAssets. They live in the framework
+/// because only
 /// this package can mint the `Permit` for these types (see
 /// `proposal::ticket_request`).
 module armature::lifecycle_ops;
@@ -9,12 +10,13 @@ use armature::controller;
 use armature::create_subou::{Self, CreateSubOU};
 use armature::emergency;
 use armature::governance;
-use armature::ou::{Self, OU};
-use armature::proposal::ExecutionTicket;
+use armature::ou::{Self, CreateConfiguredSubOU, OU, ProposalTypeInit};
+use armature::proposal::{ExecutionRequest, ExecutionTicket};
 use armature::spawn_ou::{Self, SpawnOU};
 use armature::spin_out_subou::{Self, SpinOutSubOU};
 use armature::transfer_assets::{Self, TransferAssets};
 use armature::treasury_vault::TreasuryVault;
+use std::string::String;
 use std::type_name::{Self, TypeName};
 use sui::event;
 
@@ -34,6 +36,11 @@ const ESourceMismatch: u64 = 8;
 const EAssetNotListed: u64 = 9;
 /// finish_transfer_assets called before every listed asset was moved.
 const EAssetsRemaining: u64 = 10;
+/// SpinOutSubOU: the SubOU passed is not the payload's `subou_id`.
+const ESubOUMismatch: u64 = 11;
+/// SpinOutSubOU: the payload's `freeze_admin_cap_id` is not the spun-out
+/// SubOU's FreezeAdminCap.
+const EFreezeCapMismatch: u64 = 12;
 
 // === Constants ===
 
@@ -62,6 +69,15 @@ public struct SubOUCreated has copy, drop {
     control_cap_id: ID,
 }
 
+/// Emitted with SubOUCreated by CreateConfiguredSubOU: the types its
+/// overrides enabled or reconfigured on the new SubOU (each also has its own
+/// TypeSlotAdded / TypeSlotConfigUpdated event).
+public struct SubOUConfigured has copy, drop {
+    controller_ou_id: ID,
+    subou_id: ID,
+    type_names: vector<std::ascii::String>,
+}
+
 public struct SuccessorOUSpawned has copy, drop {
     origin_ou_id: ID,
     successor_ou_id: ID,
@@ -87,44 +103,94 @@ public fun execute_create_subou(
     ticket: ExecutionTicket<CreateSubOU>,
     ctx: &mut TxContext,
 ) {
+    vault.check_version_mut();
+    ticket.check_ticket_version();
     assert!(vault.ou_id() == ticket.ticket_ou_id(), EVaultOUMismatch);
 
     let payload = ticket.ticket_payload();
-    let gov_init = governance::init_board(*payload.initial_board());
-
-    let (subou, freeze_admin_cap) = ou::create_subou(
-        &gov_init,
+    let (board, name, metadata_uri) = (
+        *payload.initial_board(),
         *payload.name(),
         *payload.metadata_uri(),
-        ctx,
     );
-
-    let subou_id = object::id(&subou);
+    let ticket_floor = ticket.ticket_min_version();
     let req = ticket.ticket_request(create_subou::permit());
-
-    let control_cap_id = vault.create_subou_control(subou_id, req, ctx);
-    vault.store_cap(freeze_admin_cap, req);
-    ou::share_subou(subou, control_cap_id);
-
-    event::emit(SubOUCreated {
-        controller_ou_id: vault.ou_id(),
-        subou_id,
-        control_cap_id,
-    });
+    create_controlled_subou(vault, board, name, metadata_uri, vector[], ticket_floor, req, ctx);
 
     ticket.discharge(create_subou::permit());
 }
 
+/// Execute a CreateConfiguredSubOU proposal: CreateSubOU with the payload's
+/// `overrides` applied to the new SubOU's proposal-type slots. Same checks,
+/// version floors and custody: the SubOUControl and the SubOU's
+/// FreezeAdminCap go into this OU's vault. The overrides pass the SubOU
+/// construction checks (`EBlockedProposalType`, the config floors).
+public fun execute_create_configured_subou(
+    vault: &mut CapabilityVault,
+    ticket: ExecutionTicket<CreateConfiguredSubOU>,
+    ctx: &mut TxContext,
+) {
+    vault.check_version_mut();
+    ticket.check_ticket_version();
+    assert!(vault.ou_id() == ticket.ticket_ou_id(), EVaultOUMismatch);
+
+    let payload = ticket.ticket_payload();
+    let (board, name, metadata_uri, overrides) = (
+        *payload.ccs_initial_board(),
+        *payload.ccs_name(),
+        *payload.ccs_metadata_uri(),
+        *payload.ccs_overrides(),
+    );
+    let type_names = overrides.map_ref!(|o| o.init_type_name().into_string());
+    let ticket_floor = ticket.ticket_min_version();
+    let req = ticket.ticket_request(ou::create_configured_subou_permit());
+    let subou_id = create_controlled_subou(
+        vault,
+        board,
+        name,
+        metadata_uri,
+        overrides,
+        ticket_floor,
+        req,
+        ctx,
+    );
+
+    event::emit(SubOUConfigured { controller_ou_id: vault.ou_id(), subou_id, type_names });
+
+    ticket.discharge(ou::create_configured_subou_permit());
+}
+
 /// Execute a SpawnOU proposal.
 public fun execute_spawn_ou(ou: &mut OU, ticket: ExecutionTicket<SpawnOU>, ctx: &mut TxContext) {
+    ou.check_version_mut();
+    ticket.check_ticket_version();
     assert!(ou.id() == ticket.ticket_ou_id(), EOUMismatch);
 
     let payload = ticket.ticket_payload();
 
-    let successor_id = ou::create(
-        payload.governance_init(),
+    // The successor inherits the higher of its predecessor's and the ticket's
+    // version floor.
+    let ticket_floor = ticket.ticket_min_version();
+    let successor_floor = if (ou.min_version() > ticket_floor) ou.min_version() else ticket_floor;
+    // A staked successor with the same coin keeps its predecessor's scope, so
+    // stakes and delegations carry over with no restake and no new stake-age
+    // wait. This is the only path that can give an OU an existing scope.
+    let init = payload.governance_init();
+    let gov = ou.governance();
+    let inherited_scope = if (
+        gov.is_staked() && init.init_is_staked() && init.init_coin() == gov.staked_coin()
+    ) {
+        option::some(gov.staked_scope())
+    } else {
+        option::none()
+    };
+    let successor_id = ou::create_with_floor_scoped(
+        init,
         *payload.name(),
         *payload.metadata_uri(),
+        successor_floor,
+        inherited_scope,
+        payload.freeze_admin(),
         ctx,
     );
 
@@ -139,6 +205,15 @@ public fun execute_spawn_ou(ou: &mut OU, ticket: ExecutionTicket<SpawnOU>, ctx: 
 }
 
 /// Execute a SpinOutSubOU proposal.
+///
+/// Everything the handler touches belongs to one SubOU, the payload's
+/// `subou_id`: the `subou` object (ESubOUMismatch), its vault
+/// (ESubOUVaultMismatch), the loaned control (`controller::privileged_submit`
+/// checks it is `subou`'s registered control) and the FreezeAdminCap
+/// (EFreezeCapMismatch). The FreezeAdminCap is extracted with VAULT_EXTRACT,
+/// which no borrow scope or borrow IDs limit, so without that last check a
+/// SpinOutSubOU pinned to one SubOUControl could hand another SubOU's
+/// FreezeAdminCap to the one it spins out.
 public fun execute_spin_out_subou(
     vault: &mut CapabilityVault,
     subou_vault: &mut CapabilityVault,
@@ -146,9 +221,14 @@ public fun execute_spin_out_subou(
     ticket: ExecutionTicket<SpinOutSubOU>,
     ctx: &mut TxContext,
 ) {
+    vault.check_version_mut();
+    subou_vault.check_version_mut();
+    subou.check_version_mut();
+    ticket.check_ticket_version();
     assert!(vault.ou_id() == ticket.ticket_ou_id(), EVaultOUMismatch);
 
     let payload = ticket.ticket_payload();
+    assert!(subou.id() == payload.subou_id(), ESubOUMismatch);
     assert!(subou_vault.ou_id() == payload.subou_id(), ESubOUVaultMismatch);
 
     let req = ticket.ticket_request(spin_out_subou::permit());
@@ -198,6 +278,7 @@ public fun execute_spin_out_subou(
         payload.freeze_admin_cap_id(),
         req,
     );
+    assert!(freeze_cap.admin_cap_ou_id() == payload.subou_id(), EFreezeCapMismatch);
     subou_vault.receive_cap(freeze_cap, req);
 
     vault.destroy_subou_control(payload.control_cap_id(), req);
@@ -226,6 +307,9 @@ public fun begin_transfer_assets(
     source_cap_vault: &CapabilityVault,
     ticket: ExecutionTicket<TransferAssets>,
 ): AssetTransfer {
+    source_treasury.check_version();
+    source_cap_vault.check_version();
+    ticket.check_ticket_version();
     let ou_id = ticket.ticket_ou_id();
     let payload = ticket.ticket_payload();
 
@@ -262,6 +346,9 @@ public fun transfer_coin<T>(
     target: &mut TreasuryVault,
     ctx: &mut TxContext,
 ) {
+    self.ticket.check_ticket_version();
+    source.check_version_mut();
+    target.check_version_mut();
     assert!(object::id(source) == self.source_treasury_id, ESourceMismatch);
     let payload = self.ticket.ticket_payload();
     assert!(object::id(target) == payload.target_treasury_id(), ETargetTreasuryMismatch);
@@ -287,6 +374,9 @@ public fun transfer_cap<T: key + store>(
     target: &mut CapabilityVault,
     cap_id: ID,
 ) {
+    self.ticket.check_ticket_version();
+    source.check_version_mut();
+    target.check_version_mut();
     assert!(object::id(source) == self.source_vault_id, ESourceMismatch);
     let payload = self.ticket.ticket_payload();
     assert!(object::id(target) == payload.target_vault_id(), ETargetVaultMismatch);
@@ -304,8 +394,116 @@ public fun transfer_cap<T: key + store>(
 /// Close the transfer. Aborts with EAssetsRemaining unless every listed coin
 /// type and cap has been moved.
 public fun finish_transfer_assets(self: AssetTransfer) {
+    self.ticket.check_ticket_version();
     let AssetTransfer { ticket, source_treasury_id: _, source_vault_id: _, coins_left, caps_left } =
         self;
     assert!(coins_left.is_empty() && caps_left.is_empty(), EAssetsRemaining);
     ticket.discharge(transfer_assets::permit());
+}
+
+// === Package Functions ===
+
+/// Emit the events a CreateConfiguredSubOU vote emits for a new SubOU
+/// (SubOUCreated, then SubOUConfigured naming the types `overrides` set),
+/// for the constructors that make a controlled SubOU without a vote: `org`'s
+/// builder and fixed shapes, and `tribe::create_wired_subou`. Indexers then
+/// see every SubOU's link to its controller the same way, however it was made.
+public(package) fun emit_configured_subou_events(
+    controller_ou_id: ID,
+    subou_id: ID,
+    control_cap_id: ID,
+    overrides: &vector<ProposalTypeInit>,
+) {
+    event::emit(SubOUCreated { controller_ou_id, subou_id, control_cap_id });
+    let type_names = overrides.map_ref!(|o| o.init_type_name().into_string());
+    event::emit(SubOUConfigured { controller_ou_id, subou_id, type_names });
+}
+
+// === Internal ===
+
+/// Body shared by CreateSubOU and CreateConfiguredSubOU: create the Board
+/// SubOU (inheriting the higher of the vault's and the ticket's version
+/// floor), mint its SubOUControl into `vault`, store its FreezeAdminCap there
+/// and share it. `req` carries VAULT_STORE + VAULT_EXTRACT (the fixed bits of
+/// both types). Returns the SubOU's ID.
+fun create_controlled_subou<P>(
+    vault: &mut CapabilityVault,
+    board: vector<address>,
+    name: String,
+    metadata_uri: String,
+    overrides: vector<ProposalTypeInit>,
+    ticket_floor: u64,
+    req: &ExecutionRequest<P>,
+    ctx: &mut TxContext,
+): ID {
+    let gov_init = governance::init_board(board);
+
+    // The SubOU inherits its parent's version floor.
+    let vault_floor = vault.min_version();
+    let parent_floor = if (vault_floor > ticket_floor) vault_floor else ticket_floor;
+    let (subou, freeze_admin_cap) = ou::create_subou_configured_with_floor(
+        &gov_init,
+        name,
+        metadata_uri,
+        overrides,
+        parent_floor,
+        ctx,
+    );
+
+    let subou_id = object::id(&subou);
+    let control_cap_id = vault.create_subou_control(subou_id, req, ctx);
+    vault.store_cap(freeze_admin_cap, req);
+    ou::share_subou(subou, control_cap_id);
+
+    event::emit(SubOUCreated {
+        controller_ou_id: vault.ou_id(),
+        subou_id,
+        control_cap_id,
+    });
+
+    subou_id
+}
+
+// === Test Helpers ===
+
+#[test_only]
+public fun new_subou_created_for_testing(
+    controller_ou_id: ID,
+    subou_id: ID,
+    control_cap_id: ID,
+): SubOUCreated {
+    SubOUCreated { controller_ou_id, subou_id, control_cap_id }
+}
+
+#[test_only]
+public fun new_subou_configured_for_testing(
+    controller_ou_id: ID,
+    subou_id: ID,
+    type_names: vector<std::ascii::String>,
+): SubOUConfigured {
+    SubOUConfigured { controller_ou_id, subou_id, type_names }
+}
+
+#[test_only]
+/// The new SubOU's ID, from the SubOUCreated event of the current transaction.
+public fun last_created_subou_id_for_testing(): ID {
+    let events = sui::event::events_by_type<SubOUCreated>();
+    events[events.length() - 1].subou_id
+}
+
+#[test_only]
+/// Return `self` with its ticket's request stamped with `min_version`, e.g.
+/// `version::retired_floor_for_testing()`.
+public fun asset_transfer_with_min_version_for_testing(
+    self: AssetTransfer,
+    min_version: u64,
+): AssetTransfer {
+    let AssetTransfer { ticket, source_treasury_id, source_vault_id, coins_left, caps_left } = self;
+    AssetTransfer {
+        ticket: ticket.ticket_with_min_version_for_testing(min_version),
+        source_treasury_id,
+        source_vault_id,
+        coins_left,
+        caps_left,
+    }
 }

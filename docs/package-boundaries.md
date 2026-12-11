@@ -10,6 +10,10 @@ that stands in for a third party:
 | `armature_world_bridge` | First-party extension: EVE Frontier world integration (autojoin) | Frequent |
 | `armature_external_type_tests` | Test-only fixture shaped like a third-party integrator (`Rebalance<T>`) | Never published |
 
+`armature_staking` (stakes and delegates for [staked governance](staked-governance.md)) defines no proposal types. It sits below the framework: the framework depends on it, it depends on nothing in Armature, and it is made immutable after audit, so it never upgrades.
+
+`armature_token` is the Armature Network Token (ARMNT) and defines no proposal types either. It depends on nothing in Armature and nothing depends on it; an OU manages it through the currency types in `armature_proposals`. See [armature-token.md](armature-token.md).
+
 This page is the rule for deciding where a new proposal type goes, and why the
 current inventory sits where it does. It exists because a type's package is a
 one-way door: a type's identity is its defining package, so moving a type later
@@ -85,14 +89,17 @@ Two standing constraints sit on top of the rule:
 
 | Types | Bits (scope) | Package | Rule |
 |---|---|---|---|
-| EnableProposalType, DisableProposalType, UpdateProposalConfig, EnableBypassType, DisableBypassType | TYPE_ADMIN (+ vault) | framework | 1, 2 |
+| EnableProposalType, DisableProposalType, UpdateProposalConfig, EnableBypassType, DisableBypassType, SetStakedParams | TYPE_ADMIN (+ vault) | framework | 1, 2 |
 | AddMember, RemoveMember, BatchAddMembers, BatchRemoveMembers, SetBoard, UpdateMetadata | BOARD_*, METADATA | framework | 1 |
-| SpawnOU, CreateSubOU, SpinOutSubOU, TransferAssets | MIGRATE, VAULT_*, TREASURY_WITHDRAW; SpinOutSubOU scoped to `SubOUControl` | framework | 1 |
+| SpawnOU, CreateSubOU, CreateConfiguredSubOU, SpinOutSubOU, TransferAssets | MIGRATE, VAULT_*, TREASURY_WITHDRAW; SpinOutSubOU scoped to `SubOUControl` | framework | 1 |
 | TransferFreezeAdmin, UnfreezeProposalType, UpdateFreezeConfig, UpdateFreezeExemptTypes | FREEZE | framework | 1, 3 |
 | AdoptCurrency, MintCoin, MintAllowance, BurnCoin, ReturnCurrencyCap | vault bits, TREASURY_WITHDRAW; borrowers scoped to `TreasuryCap<T>` | proposals | 4, 5 |
+| DenyAddresses, UndenyAddresses, PauseCoin, UnpauseCoin | VAULT_BORROW scoped to `DenyCapV2<T>` | proposals | 5 |
 | SendCoin, SendCoinToOU, SendSmallPayment | TREASURY_WITHDRAW | proposals | 4, 5 |
 | TransferCapToSubOU, ReclaimCapFromSubOU, ControllerBatch*, PauseSubOUExecution, UnpauseSubOUExecution | VAULT_EXTRACT / VAULT_BORROW scoped to `SubOUControl` | proposals | 5 |
-| ProposeUpgrade | VAULT_BORROW scoped to `UpgradeCap` | proposals | 5 |
+| AdoptUpgradeCap, ProposeUpgrade | VAULT_STORE / VAULT_BORROW scoped to `UpgradeCap` | proposals | 5 |
+| AdoptCap | VAULT_STORE | proposals | 5 |
+| ReleaseCap | VAULT_EXTRACT | proposals | 5 |
 | ConfigureMintAllowance | none (own type-state) | proposals | 5 |
 | AutojoinOU, ConfigureAutojoin | BOARD_ADD / none | world_bridge | 5 |
 | Rebalance | none | external tests | third-party template |
@@ -115,6 +122,10 @@ Two framework rules make this safe by construction rather than by review:
   A path that executes without a vote must not change the authority graph.
   Checked when the bypass is enabled and again on every mint, so a later
   `UpdateProposalConfig` grant cannot open it either.
+- **Bypass-safe scope.** A bypass-enabled type's `borrow_scope` may never hold
+  `UpgradeCap` or `SubOUControl` (`external_execution::bypass_forbidden_scope`),
+  so no path without a vote can loan a package's upgrade authority or drive a
+  SubOU. Checked at the same two points as the bits.
 - **Borrow scope.** A `VAULT_BORROW` type reaches only the cap types in its
   `borrow_scope`, whatever its handler does. `MintAllowance<T>` is scoped to
   `TreasuryCap<T>` and cannot reach the `UpgradeCap` or a `SubOUControl` in
