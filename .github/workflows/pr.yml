@@ -46,13 +46,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # Pinned: an unpinned install picks up new framework behaviour unannounced
-      # (sui 1.84 changed how the test Clock starts). Bump it on purpose, with
-      # the local dev version.
+      # Pinned in .sui-version, the toolchain release.yml and signer-api build
+      # with, so PR tests compile against the Sui framework a release links.
+      # An unpinned install picks up new framework behaviour unannounced (sui
+      # 1.84 changed how the test Clock starts), so bump it on purpose.
       - name: Install Sui CLI
-        env:
-          SUI_VERSION: testnet-v1.73.1
         run: |
+          SUI_VERSION=$(tr -d '[:space:]' < .sui-version)
           mkdir -p "$RUNNER_TEMP/sui-bin"
           curl -fsSL "https://github.com/MystenLabs/sui/releases/download/${SUI_VERSION}/sui-${SUI_VERSION}-ubuntu-x86_64.tgz" \
             | tar -xz -C "$RUNNER_TEMP/sui-bin" ./sui
@@ -108,6 +108,9 @@ jobs:
               sui move build --path "$dir"
             fi
           done
+
+      - name: Check every Move package is under Sui's package size limit
+        run: python3 scripts/check_package_size.py
 
       # -i bounds the instructions of any one test. armature_staking's
       # pruning_keeps_history_bounded_and_reads_exact needs more than 100M.

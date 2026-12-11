@@ -65,6 +65,7 @@ struct TreasuryVault has key, store {
 - `deposit<T>(vault, coin, ctx)` — permissionless. A zero-value coin is destroyed as a no-op.
 - `withdraw<T, P>(vault, amount, &ExecutionRequest<P>, ctx) → Coin<T>` — requires a request for this OU carrying `TREASURY_WITHDRAW` (§4.5).
 - `claim_coin<T>(vault, Receiving<Coin<T>>, ctx)` — permissionless recovery of coins transferred directly to the vault's address.
+- `claim_funds<T>(vault, amount, ctx)` — permissionless recovery of `amount` of the funds sent to the vault's address as an address balance (`balance::send_funds`) rather than as a coin object. Aborts if the address holds less (funds settle at checkpoint boundaries).
 - `balance<T>`, `coin_types`, `is_empty` — read-only queries.
 
 A withdrawal that empties a balance removes the dynamic field and the `coin_types` entry. Events: `CoinDeposited`, `CoinWithdrawn`, `CoinClaimed`.

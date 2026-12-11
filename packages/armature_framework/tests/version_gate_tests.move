@@ -463,6 +463,19 @@ fun claim_coin_retired() {
 }
 
 #[test, expected_failure(abort_code = version::EVersionRetired)]
+fun claim_funds_retired() {
+    let (mut sc, _) = begin();
+    let treasury = sc.take_shared<TreasuryVault>();
+    let treasury_id = object::id(&treasury);
+    ts::return_shared(treasury);
+    sui::balance::create_for_testing<SUI>(1).send_funds(treasury_id.to_address());
+    sc.next_tx(CREATOR);
+    let mut treasury = retired_treasury(&sc);
+    treasury.claim_funds<SUI>(1, sc.ctx());
+    abort
+}
+
+#[test, expected_failure(abort_code = version::EVersionRetired)]
 fun enforce_version_retired_treasury_vault() {
     let (sc, _) = begin();
     let mut treasury = retired_treasury(&sc);

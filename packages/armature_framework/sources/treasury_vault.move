@@ -4,7 +4,7 @@ module armature::treasury_vault;
 use armature::permissions;
 use armature::proposal::ExecutionRequest;
 use armature::version;
-use sui::balance::Balance;
+use sui::balance::{Self, Balance};
 use sui::coin::{Self, Coin};
 use sui::dynamic_field as df;
 use sui::event;
@@ -36,7 +36,8 @@ public struct CoinWithdrawn has copy, drop {
     recipient: address,
 }
 
-/// Emitted when a coin directly transferred to the vault is claimed.
+/// Emitted when a coin, or funds, sent straight to the vault's address are
+/// claimed (`claim_coin`, `claim_funds`). A `CoinDeposited` follows.
 public struct CoinClaimed has copy, drop {
     vault_id: ID,
     ou_id: ID,
@@ -161,18 +162,30 @@ public fun claim_coin<T>(
     ctx: &mut TxContext,
 ) {
     self.check_version_mut();
-    let coin: Coin<T> = transfer::public_receive(&mut self.id, coin_to_claim);
-    let amount = coin.value();
-    let type_key = std::type_name::with_original_ids<T>().into_string();
+    let coin = transfer::public_receive(&mut self.id, coin_to_claim);
+    self.claimed(coin, ctx)
+}
 
+/// Claim `amount` of the funds sent to the vault's address as an address
+/// balance (`balance::send_funds`) rather than as a coin object.
+/// Permissionless, like `claim_coin`: the funds can only go into the vault.
+/// Aborts if `amount` exceeds the vault address's settled funds of `T` (funds
+/// sent in an earlier transaction settle at a checkpoint boundary).
+public fun claim_funds<T>(self: &mut TreasuryVault, amount: u64, ctx: &mut TxContext) {
+    self.check_version_mut();
+    let funds = balance::redeem_funds(balance::withdraw_funds_from_object<T>(&mut self.id, amount));
+    self.claimed(coin::from_balance(funds, ctx), ctx)
+}
+
+/// Emit `CoinClaimed` and deposit a claimed coin.
+fun claimed<T>(self: &mut TreasuryVault, coin: Coin<T>, ctx: &mut TxContext) {
     event::emit(CoinClaimed {
         vault_id: object::uid_to_inner(&self.id),
         ou_id: self.ou_id,
-        coin_type: type_key,
-        amount,
+        coin_type: std::type_name::with_original_ids<T>().into_string(),
+        amount: coin.value(),
         claimer: ctx.sender(),
     });
-
     self.deposit(coin, ctx);
 }
 

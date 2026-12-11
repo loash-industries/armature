@@ -92,6 +92,7 @@ Every function below that takes an `ExecutionRequest` checks the request's OU, t
 | `withdraw<T, P>()` | `TREASURY_WITHDRAW` | Extract coin from treasury; auto-cleans zero balances |
 | `deposit<T>()` | **None (permissionless)** | Anyone can deposit |
 | `claim_coin<T>()` | **None (permissionless)** | Recover coins directly transferred to vault address |
+| `claim_funds<T>()` | **None (permissionless)** | Recover funds sent to the vault address as an address balance (`balance::send_funds`) |
 
 ### 2.3 capability_vault.move
 

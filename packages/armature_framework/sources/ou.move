@@ -452,7 +452,9 @@ public(package) fun create_with_floor_scoped(
 /// All other companion objects are shared; the freeze admin cap is transferred
 /// to the creator. Returns the ou_id and the un-shared vault so the caller
 /// can populate it with SubOUControls before sharing.
-/// Only callable within the framework package.
+/// Test-only: production code doesn't call it, and the package is at Sui's
+/// size limit. Production uses `create_returning_vault_configured`.
+#[test_only]
 public(package) fun create_returning_vault(
     gov_init: &GovernanceTypeInit,
     name: String,
@@ -549,7 +551,9 @@ public(package) fun create_unshared(
 /// Like `create_subou` but returns the CapabilityVault un-shared so the caller
 /// can store capabilities in it before sharing. Treasury, charter, and emergency
 /// freeze are shared internally; the FreezeAdminCap is returned to the caller.
-/// Only callable within the framework package.
+/// Test-only: production code doesn't call it, and the package is at Sui's
+/// size limit. Production uses `create_subou_returning_vault_configured`.
+#[test_only]
 public(package) fun create_subou_returning_vault(
     gov_init: &GovernanceTypeInit,
     name: String,
@@ -579,6 +583,10 @@ public(package) fun create_subou_returning_vault(
 /// be made through CreateSubOU, CreateConfiguredSubOU,
 /// `tribe::create_wired_subou` or the `org` constructors, which bind its
 /// controller. Tests outside the package use `create_subou_for_testing`.
+///
+/// Test-only: production code doesn't call it, and the package is at Sui's
+/// size limit. Production uses `create_subou_configured`.
+#[test_only]
 public(package) fun create_subou(
     gov_init: &GovernanceTypeInit,
     name: String,
