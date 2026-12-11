@@ -1,6 +1,6 @@
 # Releasing a Package
 
-Packages whose UpgradeCap sits in the release team's vault are upgraded through `.github/workflows/release.yml`. The workflow never signs anything. It checks the package, builds it, and asks signer-api to propose, and later execute, a `ProposeUpgrade` on the release team. signer-api rebuilds the commit itself and proposes its own digest, so CI's digest is only a cross-check. A human board member votes in between. The ordering rules for packages that depend on each other are in [ADR 0001](adr/0001-release-trains.md).
+Packages whose UpgradeCap sits in the release team's vault are upgraded through `.github/workflows/release.yml`. The workflow never signs anything. It checks the package, builds it, and asks signer-api to propose, and later execute, a `ProposeUpgrade` on the release team. signer-api rebuilds the commit itself and proposes its own digest, so CI's digest is only a cross-check. A human board member votes in between. The ordering rules for packages that depend on each other are in [ADR 0001](adr/0001-release-trains.md), and bringing a new package into custody is in [release-onboarding.md](release-onboarding.md).
 
 ## Running a Release
 
@@ -48,7 +48,7 @@ Versions released before a package had a `PackageInfo` have no git versioning. D
 
 - A GitHub Environment `release-<env>`, limited to the main branch, with the variable `SIGNER_API_URL` and optionally `ARMATURE_RELEASES_URL` for the vote link. Environments are declared in triex-root-infra `github_environments.tf`; `release-testnet_stillness` and `release-ptu` exist.
 - The release GitHub App `armature-release` (ID 6161861), installed on this repository only with contents and pull-requests write. Its ID is in each environment's variable `RELEASE_APP_ID` and its key in the environment secret `RELEASE_APP_PRIVATE_KEY`. The App is not a bypass actor, so a person approves each records PR.
-- signer-api configured to accept that environment name, with the package and its cap in its allowlist.
+- signer-api configured to accept that environment name, with the package and its cap in its allowlist ([release-onboarding.md](release-onboarding.md), Step 4).
 
 ## Not Done Yet
 
