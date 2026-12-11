@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — records PR is approved and merged by a person
+
+The `records` job in `.github/workflows/release.yml` no longer turns on auto-merge for the records PR. triex-root-infra keeps the repo's `allow_auto_merge` off, so a person approves and merges it, and the next train step waits for that. `docs/releases.md` now says the `release-testnet_stillness` and `release-ptu` environments exist (declared in triex-root-infra's `github_environments.tf`) and that the `armature-release` GitHub App (ID 6161861) is installed and is not a bypass actor.
+
 ## 2026-12-11 — add release trains (ARMATURE-61)
 
 `scripts/release_gate.py plan` builds a release train for a package (optionally with `--include-deps` / `--include-dependents`) in dependency order, with per-step released/pending state. A package counts as released when its source hash matches its record and its recorded `linked` dependency versions equal those dependencies' recorded versions, so a dependent with unchanged source becomes a relink step. `record` now writes `linked`. The deployment records are the train's state: re-dispatching after a records PR merges, or after a proposal expires, resumes the train. `.github/workflows/release.yml` gains a plan job and `include_deps`/`include_dependents` inputs (dispatch inputs now reach shell through env). `linked` is backfilled from on-chain linkage tables in `deployments/ptu.json` and `deployments/testnet_stillness.json`. `scripts/test_release_gate.py` runs a framework-then-proposals train in a throwaway clone, in `pr.yml`. Documented in `docs/releases.md`.
