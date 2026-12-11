@@ -18,6 +18,10 @@ packages/**/.ephemeral.toml
 packages/armature_packages/build/
 packages/**/traces/
 packages/**/lcov.info
+# Tiered vault and agreements packages (packages/<tier>/<package>)
+packages/*/*/build/
+# Gas harness state (scripts/gas_harness.py)
+.gas-harness/
 
 # Move coverage reports (scripts/move_coverage.py)
 coverage/
