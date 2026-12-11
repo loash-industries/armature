@@ -60,6 +60,24 @@
           "sourceCommit": "1fd5621"
         }
       ]
+    },
+    "armature_mvr": {
+      "originalId": "0x9950c4f45cf55c6b7afb15533b77964c18f66be2b41c7150cb2ce50ad24b07c3",
+      "publishedAt": "0x9950c4f45cf55c6b7afb15533b77964c18f66be2b41c7150cb2ce50ad24b07c3",
+      "upgradeCap": "0xbb8a0700ac81768bcbd1c08cfae96743d8663eb54b0494eda46b92de07ddb97b",
+      "version": 1,
+      "digest": "VCSZUmFcSC9m7XsAgkS6ZM7LfrPeVAPCgH2kju4VnBH",
+      "txDigest": "VCSZUmFcSC9m7XsAgkS6ZM7LfrPeVAPCgH2kju4VnBH",
+      "upgradeDigest": "27a5f5b453082472d1b0b18395c89e1a83d57b3829cf0be17c04c3cd25ff792f",
+      "sourceCommit": "661c99e",
+      "sourceHash": "6fd61ceb97a0e2d166bb49a67b1337f594dc4b43159bdb7c134782b42ea63a19",
+      "linked": {
+        "armature_staking": 1,
+        "armature_framework": 2
+      },
+      "toolchain": "1.86.0",
+      "releasedAt": "2026-12-11T05:23:10Z",
+      "history": []
     }
   },
   "sharedObjects": {
