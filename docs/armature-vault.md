@@ -141,6 +141,6 @@ python3 scripts/vault_move_coverage.py [--uncovered] [--min 80]
 ```
 
 Prints line, function, branch and bytecode coverage for each source file and writes
-LCOV, CSV and JSON reports to `coverage/`. It needs a Sui CLI built with the `tracing`
+LCOV, CSV and JSON reports to `coverage/vault/`. It needs a Sui CLI built with the `tracing`
 feature: the release binaries that `suiup` installs have it, a `cargo install` build
 does not. Set `SUI=/path/to/sui` to choose which binary it uses.

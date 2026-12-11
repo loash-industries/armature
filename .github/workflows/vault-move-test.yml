@@ -45,20 +45,21 @@ env:
 
 jobs:
   # The move-test matrix is listed by hand so each package's pins and allowed
-  # deps stay explicit. This job fails when a package in one of the four tiers
-  # has no matrix entry, or an entry names a package that no longer exists.
+  # deps stay explicit. This job fails when a nested package (any Move.toml
+  # below packages/<dir>/, so a new tier is caught too) has no matrix entry, or
+  # an entry names a package that no longer exists. The flat packages/<pkg>/
+  # packages belong to pr.yml.
   matrix-check:
     name: every Move package is in the matrix
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Compare packages/<tier>/**/Move.toml with the matrix
+      - name: Compare nested packages/**/Move.toml with the matrix
         run: |
           set -euo pipefail
           listed=$(grep -E '^ +- path: ' .github/workflows/vault-move-test.yml | awk '{print $3}' | sort -u)
-          found=$(find packages/primitives packages/composites packages/extensions packages/integration \
-              -name Move.toml -not -path '*/build/*' \
+          found=$(find packages -mindepth 3 -name Move.toml -not -path '*/build/*' \
             | sed -e 's|^packages/||' -e 's|/Move.toml$||' | sort -u)
           missing=$(comm -13 <(echo "$listed") <(echo "$found"))
           stale=$(comm -23 <(echo "$listed") <(echo "$found"))

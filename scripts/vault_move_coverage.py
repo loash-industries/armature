@@ -17,7 +17,7 @@ working tree) and reports, per source file:
 
 `#[test_only]` functions in sources/ are left out of every metric.
 
-Writes to --out (default: coverage/):
+Writes to --out (default: coverage/vault/, apart from scripts/move_coverage.py's coverage/):
   lcov.info               LCOV for every package with repo-relative paths, for
                           Coverage Gutters, genhtml, Codecov
   <package>.lcov.info     LCOV for that package ("/" in nested names becomes ".")
@@ -29,7 +29,7 @@ Needs a Sui CLI built with the `tracing` feature. The release binaries suiup
 installs have it; a plain `cargo install` build does not. The first `sui` on
 PATH that supports --coverage is used, or set SUI=/path/to/sui.
 
-Run from anywhere: python3 scripts/move_coverage.py [--uncovered] [--min 90]
+Run from anywhere: python3 scripts/vault_move_coverage.py [--uncovered] [--min 90]
 """
 
 import argparse
@@ -316,7 +316,7 @@ def main():
     ap.add_argument("packages", nargs="*", default=list(MEASURED),
                     help=f"packages to report (default: {' '.join(MEASURED)})")
     ap.add_argument("--build-env", default="testnet", help="sui --build-env (default: testnet)")
-    ap.add_argument("--out", default=str(ROOT / "coverage"), help="report directory (default: coverage/)")
+    ap.add_argument("--out", default=str(ROOT / "coverage" / "vault"), help="report directory (default: coverage/vault/)")
     ap.add_argument("--min", type=float, metavar="PCT",
                     help="exit 1 if a reported package's line coverage is below PCT")
     ap.add_argument("--uncovered", action="store_true",
