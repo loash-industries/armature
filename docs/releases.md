@@ -30,6 +30,14 @@ The backfilled records were checked two ways. `armature_framework` and `armature
 
 The workflow also runs the version-gate scripts, prettier-move, and the package's tests with the release toolchain.
 
+## Release Team Governance
+
+The release team has two members, a person and signer-api's seat, and its own governance types need both votes. Enabling a proposal type needs every member, and adding or removing a member needs 80% turnout. So that the team can still change itself, signer-api proposes and executes a short list of governance changes. It builds each payload from its own configuration, and the dispatch only names which change.
+
+Dispatch with action `governance-propose` and input `governance` set to the change. signer-api submits the proposal and votes yes, and the run summary shows the payload it proposed. After the person votes, dispatch `governance-execute` with the proposal ID. signer-api executes it only if the payload on chain is still exactly the one it would build.
+
+The changes it knows are `enable-create-package-info`, which enables armature_mvr's `CreatePackageInfo` on the team with a fixed config (80/80, only `VAULT_BORROW`, only the release UpgradeCaps), and `create-package-info`, which creates the MVR `PackageInfo` for the package named in `package` and sends it to signer-api's MVR writer address. Execute reports the new `PackageInfo`, and signer-api's release targets then need its ID so that later releases record their commit on it.
+
 ## Toolchain
 
 `.sui-version` pins the release toolchain (`testnet-v1.86.0`). It has to match the version signer-api rebuilds with, or the digests won't agree. `pr.yml` still tests with 1.73.1, so the tested build isn't yet the proposed build.
