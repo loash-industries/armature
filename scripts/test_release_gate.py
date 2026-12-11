@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Scenario tests for release_gate.py, run in a throwaway clone of this repo.
+
+    python3 -m unittest scripts/test_release_gate.py
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def run(cwd, *args, check=True):
+    return subprocess.run(args, cwd=cwd, check=check, capture_output=True, text=True)
+
+
+class IndependentReleases(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "armature"
+        run(ROOT.parent, "git", "clone", "-q", "--depth", "1", f"file://{ROOT}", str(self.repo))
+        # Test the working tree's script and records, not only what's committed.
+        for rel in ("scripts/release_gate.py", "deployments/ptu.json"):
+            (self.repo / rel).write_text((ROOT / rel).read_text())
+        self.git("add", "-A")
+        self.commit("test: working tree")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        return run(self.repo, "git", *args).stdout.strip()
+
+    def commit(self, msg):
+        run(
+            self.repo,
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            msg,
+        )
+
+    def gate(self, *args, check=True):
+        p = run(self.repo, sys.executable, "scripts/release_gate.py", *args, check=False)
+        if check and p.returncode != 0:
+            self.fail(f"release_gate {' '.join(args)} failed: {p.stderr}")
+        return p
+
+    def changed(self, base):
+        p = self.gate("changed", "--base", base)
+        return {(c["env"], c["package"]): c["blockedBy"] for c in json.loads(p.stdout)}
+
+    def touch(self, pkg, msg=None):
+        f = sorted((self.repo / f"packages/{pkg}/sources").glob("*.move"))[0]
+        f.write_text(f.read_text() + "\n// change\n")
+        self.git("add", "-A")
+        self.commit(msg or f"change {pkg}")
+
+    def touch_framework(self):
+        f = self.repo / "packages/armature_framework/sources/version.move"
+        f.write_text(f.read_text() + "\n// change\n")
+        self.git("add", "-A")
+        self.commit("change framework")
+
+    def record(self, pkg, version):
+        self.gate(
+            "record",
+            "--env",
+            "ptu",
+            "--package",
+            pkg,
+            "--published-at",
+            f"0x{version:064x}",
+            "--version",
+            str(version),
+            "--tx-digest",
+            "TX",
+            "--upgrade-digest",
+            "00",
+            "--commit",
+            "HEAD",
+            "--toolchain",
+            "1.86.0",
+        )
+        self.git("add", "-A")
+        self.commit(f"records {pkg} v{version}")
+
+    def test_nothing_changed_proposes_nothing(self):
+        self.assertEqual(self.changed("HEAD"), {})
+
+    def test_framework_releases_alone(self):
+        base = self.git("rev-parse", "HEAD")
+        self.touch_framework()
+
+        # The push proposes the framework only; its dependents are left alone.
+        self.assertEqual(self.changed(base), {("ptu", "armature_framework"): []})
+        self.gate("check", "--env", "ptu", "--package", "armature_framework")
+
+        before_records = self.git("rev-parse", "HEAD")
+        self.record("armature_framework", 3)
+        rec = json.loads((self.repo / "deployments/ptu.json").read_text())["packages"]
+        self.assertEqual(rec["armature_framework"]["linked"], {"armature_staking": 1})
+
+        # Recording the framework doesn't make proposals or mvr a release: they
+        # have no changes of their own and keep their old linkage.
+        self.assertEqual(self.changed(before_records), {})
+        p = self.gate("check", "--env", "ptu", "--package", "armature_proposals", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("is unchanged since its last release", p.stderr)
+        # Relinking stays possible, on purpose.
+        self.gate("check", "--env", "ptu", "--package", "armature_proposals", "--allow-unchanged")
+
+    def test_dependent_with_own_changes_waits_for_its_dependency(self):
+        base = self.git("rev-parse", "HEAD")
+        self.touch_framework()
+        self.touch("armature_proposals")
+
+        # Both changed in one push: proposals is blocked until the framework is out.
+        self.assertEqual(
+            self.changed(base),
+            {("ptu", "armature_framework"): [], ("ptu", "armature_proposals"): ["armature_framework"]},
+        )
+        p = self.gate("check", "--env", "ptu", "--package", "armature_proposals", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Release them first: armature_framework", p.stderr)
+
+        # The framework's records merge unblocks proposals, which has changes of
+        # its own; mvr, which has none, still isn't proposed.
+        before_records = self.git("rev-parse", "HEAD")
+        self.record("armature_framework", 3)
+        self.assertEqual(self.changed(before_records), {("ptu", "armature_proposals"): []})
+        self.gate("check", "--env", "ptu", "--package", "armature_proposals")
+
+    def test_auto_propose_false_is_skipped(self):
+        base = self.git("rev-parse", "HEAD")
+        path = self.repo / "deployments/ptu.json"
+        data = json.loads(path.read_text())
+        data["packages"]["armature_framework"]["autoPropose"] = False
+        path.write_text(json.dumps(data, indent=2) + "\n")
+        self.git("add", "-A")
+        self.commit("opt out")
+        self.touch_framework()
+        self.assertEqual(self.changed(base), {})
+
+    def test_record_refuses_a_skipped_version(self):
+        p = self.gate("record", "--env", "ptu", "--package", "armature_framework",
+                      "--published-at", "0x1", "--version", "5", "--tx-digest", "TX",
+                      "--upgrade-digest", "00", "--commit", "HEAD", "--toolchain", "1.86.0",
+                      check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("refusing to record version 5", p.stderr)
+
+
+if __name__ == "__main__":
+    os.environ.pop("GITHUB_OUTPUT", None)
+    unittest.main()

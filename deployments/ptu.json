@@ -9,20 +9,41 @@
       "publishedAt": "0x50e7a54bcf3ebeb9a93f666bfbcf516e3e7507325e5946edf1f7cb626112aed5",
       "upgradeCap": "0x3abae42c1b5de6ab66f5996654a92230a28437731a960cc480bf40c865fcbefe",
       "version": 1,
-      "digest": "E65KsPudEzGpZaVQ5J3AQXc7oq7mh2XcmXqhHVoLbdvg"
+      "toolchain": "1.81.0",
+      "sourceCommit": "c3334e0267f8c550c365a6f3b3c35091c91bcaca",
+      "digest": "E65KsPudEzGpZaVQ5J3AQXc7oq7mh2XcmXqhHVoLbdvg",
+      "sourceHash": "3e41811a38d99b9250b84dd6ca993252e9161b3518ffc89b3f321a72b7be1974",
+      "sourceVerified": "git",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
+      "linked": {}
     },
     "armature_framework": {
       "originalId": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
       "publishedAt": "0xb6ff2424dc2df20d7cab73c0f19d06a7956e73638c2344100b7d7c7fa4b693e5",
       "upgradeCap": "0x7eb1cba3feb2d2120f82f660e7f51075b077c5723e4e118d697fc49f12eaaee9",
       "version": 2,
+      "toolchain": "1.86.0",
+      "sourceCommit": "1fd5621ddbef962c651d0a7336d0e9f0b9c17b09",
       "digest": "ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A",
+      "sourceHash": "7f00f192eee87ad27796dcbb02a943146fbd67cc85f911b72e090b9c16077281",
+      "sourceVerified": "bytecode",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
+      "linked": {
+        "armature_staking": 1
+      },
       "history": [
         {
           "version": 1,
           "publishedAt": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
           "digest": "81qwcs99RDvkdBDRWsGhHzMyznFi2NWzY4yXwUiJDrbt",
-          "sourceCommit": "66481a6"
+          "sourceCommit": "c3334e0267f8c550c365a6f3b3c35091c91bcaca",
+          "sourceHash": "c000b340348a06db6de14ae0da32f534bae064993b7ebc1eea10715f31fba267"
         }
       ]
     },
@@ -31,21 +52,58 @@
       "publishedAt": "0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a",
       "upgradeCap": "0xab99197891441fa3e1a8d34784fdc8d964e0009d4c160aa8d6930927e1cf246d",
       "version": 3,
+      "toolchain": "1.86.0",
+      "sourceCommit": "60ef0115962ed3555a7643361390abdc3914284b",
       "digest": "7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL",
+      "sourceHash": "533d2dbc4ed616b25a280f2d6c6152b9d11e53aa6431dbe64f126530e85ffd83",
+      "sourceVerified": "bytecode",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
+      "linked": {
+        "armature_staking": 1,
+        "armature_framework": 2
+      },
       "history": [
         {
           "version": 1,
           "publishedAt": "0x8e4bc5c1e7eeab247ccd1610b5ad05d1c699488f6b3dc07ffd84a6de75c5e96a",
           "digest": "HL6eUyWFxdR6Z3G7NHxKcS1GgZhzUeKRGqFT7undc3tK",
-          "sourceCommit": "66481a6"
+          "sourceCommit": "c3334e0267f8c550c365a6f3b3c35091c91bcaca",
+          "sourceHash": "c5fbec3e4882e9bc48cab698d660644bfe9610f273a46c2004bda55206a769f1"
         },
         {
           "version": 2,
           "publishedAt": "0xbea2e1f4730a553e90891abdb39753ae85d1a12af5940a66d168690d55b38c62",
           "digest": "2RVNDxfwVVPcREVMQF5YnPJuUCEoCdCAcgS6vTYL8d2m",
-          "sourceCommit": "1fd5621"
+          "sourceCommit": "1fd5621ddbef962c651d0a7336d0e9f0b9c17b09",
+          "sourceHash": "e1fc9f6defbd05b858c09d851b60cb279493e86112e3a8c895773445bc9a3c5c"
         }
       ]
+    },
+    "armature_mvr": {
+      "autoPropose": false,
+      "originalId": "0x9950c4f45cf55c6b7afb15533b77964c18f66be2b41c7150cb2ce50ad24b07c3",
+      "publishedAt": "0x9950c4f45cf55c6b7afb15533b77964c18f66be2b41c7150cb2ce50ad24b07c3",
+      "upgradeCap": "0xbb8a0700ac81768bcbd1c08cfae96743d8663eb54b0494eda46b92de07ddb97b",
+      "version": 1,
+      "digest": "VCSZUmFcSC9m7XsAgkS6ZM7LfrPeVAPCgH2kju4VnBH",
+      "txDigest": "VCSZUmFcSC9m7XsAgkS6ZM7LfrPeVAPCgH2kju4VnBH",
+      "upgradeDigest": "27a5f5b453082472d1b0b18395c89e1a83d57b3829cf0be17c04c3cd25ff792f",
+      "sourceCommit": "661c99e",
+      "sourceHash": "6fd61ceb97a0e2d166bb49a67b1337f594dc4b43159bdb7c134782b42ea63a19",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
+      "linked": {
+        "armature_staking": 1,
+        "armature_framework": 2
+      },
+      "toolchain": "1.86.0",
+      "releasedAt": "2026-12-11T05:23:10Z",
+      "history": []
     }
   },
   "sharedObjects": {
