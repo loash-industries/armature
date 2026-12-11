@@ -89,3 +89,7 @@ The framework supports OU-lifecycle proposal types executed by handlers in `life
 ## Release Process
 
 Packages whose UpgradeCap the release team holds are released through `.github/workflows/release.yml` (dry-run, propose, execute), which calls signer-api `/v1/armature/releases/*` with per-call GitHub OIDC tokens in GitHub Environment `release-<env>`. `scripts/release_gate.py` enforces the ADR 0001 source-equals-chain gate against `sourceHash` in `deployments/<env>.json` and writes the records after execution, which a records PR from the release GitHub App lands. See `docs/releases.md` and `docs/adr/0001-release-trains.md`.
+
+## armature_mvr
+
+`armature_mvr` creates MVR `PackageInfo` objects for packages whose `UpgradeCap` an OU's vault holds: `package_info_ops::execute_create_package_info` takes a `CreatePackageInfo { cap_id, package_id, recipient }`, loans the cap (VAULT_BORROW, scope UpgradeCap), checks the package, mints the `PackageInfo` through MVR `package_info::new`, sends it to the recipient, and returns the cap in the same transaction, emitting `PackageInfoCreated`. Targets the ptu env. See `docs/armature-mvr.md`.

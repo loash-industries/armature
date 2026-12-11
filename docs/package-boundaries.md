@@ -14,6 +14,8 @@ that stands in for a third party:
 
 `armature_token` is the Armature Network Token (ARMNT) and defines no proposal types either. It depends on nothing in Armature and nothing depends on it; an OU manages it through the currency types in `armature_proposals`. See [armature-token.md](armature-token.md).
 
+`armature_mvr` defines one proposal type, `CreatePackageInfo`, which creates an MVR `PackageInfo` for a package whose `UpgradeCap` an OU's vault holds. It sits outside the framework (size limit) and outside `armature_proposals`, so only it depends on MVR. See [armature-mvr.md](armature-mvr.md).
+
 This page is the rule for deciding where a new proposal type goes, and why the
 current inventory sits where it does. It exists because a type's package is a
 one-way door: a type's identity is its defining package, so moving a type later
