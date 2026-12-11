@@ -6,7 +6,7 @@ This is the runbook for moving one more package into the release team's vault, s
 
 Check three things first.
 
-The package has to be one signer-api can release. Today signer-api refuses packages with local dependencies, so only dependency-free packages such as `armature_token` can go end to end. A package with dependencies or dependents can still be adopted into custody, but it is not releasable until signer-api has its own copy of the train check (see [ADR 0001](adr/0001-release-trains.md) and The Gate in [releases.md](releases.md)).
+The package's local dependencies have to be in the records. signer-api builds packages with local dependencies as release trains ([ADR 0001](adr/0001-release-trains.md)): it recomputes each dependency's `sourceHash` from the commit and refuses the build unless it matches the dependency's record in `deployments/<env>.json`. So every dependency needs a complete record (Step 4) before a dependent can be released.
 
 The env has to have a release team and a GitHub Environment. For `testnet_stillness` and `ptu` the environments `release-testnet_stillness` and `release-ptu` exist (triex-root-infra `github_environments.tf`), and signer-api accepts both (`RELEASE_OIDC_ENVIRONMENTS` in signer-api-workload's prd values). The release team for both is OU `0x3858…2f36`, with vault `0x2d02…f529`.
 
@@ -38,7 +38,9 @@ Check the result on `https://testnet.mvr.mystenlabs.com/v1/names/<name>`. It sho
 
 ## Step 3: Adopt the Cap into the Vault
 
-The publisher sends the UpgradeCap to the release team's human member. That member proposes `AdoptUpgradeCap` on the release team, with a payload naming the cap and the package's current ID (`cap.upgrade_package()`), and votes. The seat has to vote too, since the type is 80/80. Then the member executes it with `upgrade_ops::execute_adopt_upgrade_cap(vault, cap, ticket)`, passing the cap by value. The handler aborts if the cap or its package isn't the one the voters approved, and emits `UpgradeCapAdopted`.
+Add the package to signer-api's release targets first (Step 4, item 1), then dispatch the Release workflow with action `governance-propose`, input `governance` set to `adopt-upgrade-cap`, and the package. signer-api proposes `AdoptUpgradeCap` with the cap and the package it currently upgrades, and votes yes. The type is 80/80, so the human member votes too.
+
+The publisher, who still owns the cap, executes it in one transaction: `board_voting::ticket_from_vote<AdoptUpgradeCap>(ou, proposal, freeze, clock)` (anyone may turn a passed proposal into a ticket), then `upgrade_ops::execute_adopt_upgrade_cap(vault, cap, ticket)`, passing the cap by value. The handler aborts if the cap or its package isn't the one the voters approved, and emits `UpgradeCapAdopted`. The cap never sits anywhere but with the publisher and then the vault.
 
 From here on the cap only moves through votes. Check the vault holds it before going on.
 
@@ -47,7 +49,7 @@ From here on the cap only moves through votes. Check the vault holds it before g
 Four places name a releasable package, and all four have to agree.
 
 1. signer-api's release targets (`src/armature-release/release-targets.ts`, or the `RELEASE_TARGETS` override): add the package under the env with its `capId` and `packageInfoId`.
-2. signer-api's build allowlist, `RELEASE_PACKAGES` (default `armature_token`): add the package name in signer-api-workload.
+2. signer-api's build allowlist, `RELEASE_PACKAGES`: the default in `src/release-build/release-build.ts` lists armature_token, armature_staking, armature_framework and armature_proposals, and prd doesn't override it. Add the package to the default, or set the variable in signer-api-workload.
 3. `release.yml`'s `package` choice list: add the directory name.
 4. `deployments/<env>.json` and the package's `Published.toml`: add a record with `originalId`, `publishedAt`, `upgradeCap`, `version`, `toolchain`, `sourceCommit`, `sourceHash` (`scripts/release_gate.py source-hash <pkg> --rev <commit>`), `sourceVerified`, `custody` (the OU and vault), and `linked`, plus a `history` entry per earlier version with its own `sourceCommit`. For a package published with a different toolchain than `.sui-version`, `sourceVerified` is `git`, matched by history instead of bytes. Check the record with `release_gate.py check --env <env> --package <pkg> --allow-unchanged`.
 

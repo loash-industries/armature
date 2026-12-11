@@ -107,7 +107,9 @@ class TrainScenario(unittest.TestCase):
         first = self.plan("--include-dependents")
         self.assertEqual(first["next"], "armature_framework")
         states = {s["package"]: s["state"] for s in first["steps"]}
-        self.assertEqual(states, {"armature_framework": "pending", "armature_proposals": "released"})
+        # armature_mvr links the framework too (armature#212).
+        self.assertEqual(states, {"armature_framework": "pending", "armature_proposals": "released",
+                                  "armature_mvr": "released"})
 
         self.record("armature_framework", 3)
         rec = json.loads((self.repo / "deployments/ptu.json").read_text())["packages"]
@@ -127,6 +129,9 @@ class TrainScenario(unittest.TestCase):
             rec["armature_proposals"]["linked"],
             {"armature_staking": 1, "armature_framework": 3},
         )
+        # armature_mvr links the framework as well, so it relinks last.
+        self.assertEqual(self.plan("--include-dependents")["next"], "armature_mvr")
+        self.record("armature_mvr", 2)
         self.assertIsNone(self.plan("--include-dependents")["next"])
 
     def test_without_dependents_the_train_is_one_step(self):

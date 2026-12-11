@@ -38,6 +38,8 @@ Dispatch with action `governance-propose` and input `governance` set to the chan
 
 The changes it knows are `enable-create-package-info`, which enables armature_mvr's `CreatePackageInfo` on the team with a fixed config (80/80, only `VAULT_BORROW`, only the release UpgradeCaps), and `create-package-info`, which creates the MVR `PackageInfo` for the package named in `package` and sends it to signer-api's MVR writer address. Execute reports the new `PackageInfo`, and signer-api's release targets then need its ID so that later releases record their commit on it.
 
+The third is `adopt-upgrade-cap`, which proposes `AdoptUpgradeCap` for the cap of the package named in `package`, so the cap can move into the vault while its publisher still holds it. signer-api proposes and votes on it but doesn't execute it: `upgrade_ops::execute_adopt_upgrade_cap` takes the cap by value, so the publisher executes it, and the handler refuses any cap or package other than the voted ones.
+
 Versions released before a package had a `PackageInfo` have no git versioning. Dispatching with action `git-versioning-backfill` and the package fixes that: signer-api reads `deployments/<env>.json` on main, checks that its `upgradeCap` is the package's release cap, and records each listed version's `sourceCommit` on the `PackageInfo`. A version already recorded is reported as `exists`, so dispatching it again is harmless.
 
 ## Toolchain

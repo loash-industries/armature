@@ -16,7 +16,9 @@
 #             a fixed release team governance change (input governance):
 #             signer-api builds the payload itself, submits it and votes yes;
 #             after the human vote it executes it. package matters only for
-#             create-package-info. See docs/releases.md.
+#             create-package-info and adopt-upgrade-cap. An adopt-upgrade-cap
+#             proposal is executed by the cap's owner, not here, since the
+#             handler takes the cap by value. See docs/releases.md.
 #   git-versioning-backfill
 #             signer-api records each version's source commit (from
 #             deployments/<env>.json on main) on the package's MVR
@@ -51,7 +53,7 @@ on:
       governance:
         description: Governance change (governance-propose only)
         type: choice
-        options: [none, enable-create-package-info, create-package-info]
+        options: [none, enable-create-package-info, create-package-info, adopt-upgrade-cap]
         default: none
       proposal_id:
         description: Proposal to execute (execute only)
@@ -343,7 +345,11 @@ jobs:
               echo '```'
               [ -n "$RELEASES_URL" ] && echo "" && echo "Vote at $RELEASES_URL"
               echo ""
-              echo "Once it passes, dispatch again with action governance-execute and proposal_id $id."
+              if [ "$KIND" = adopt-upgrade-cap ]; then
+                echo "Once it passes, the cap's owner executes it with board_voting::ticket_from_vote and upgrade_ops::execute_adopt_upgrade_cap (docs/release-onboarding.md, Step 3)."
+              else
+                echo "Once it passes, dispatch again with action governance-execute and proposal_id $id."
+              fi
             } >> "$GITHUB_STEP_SUMMARY"
           elif [ "$ACTION" = git-versioning-backfill ]; then
             call /v1/armature/releases/git-versioning/backfill \
