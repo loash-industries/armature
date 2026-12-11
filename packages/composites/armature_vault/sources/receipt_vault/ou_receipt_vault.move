@@ -677,8 +677,9 @@ module armature_vault::ou_receipt_vault {
     /// F4: re-key the registry entry for this vault to a new registrant OU, e.g.
     /// after the registrant migrated. The anchor half of the key is unchanged.
     ///
-    /// The caller must act through the vault's anchor (`editor_org` is the anchor,
-    /// `EAnchorRequired`) and be a board member of `new_registrant_org`
+    /// The caller must act through the vault's anchor (`editor_org` is the anchor
+    /// and the caller is on its board, `EAnchorRequired`; holding `Edit` as a
+    /// `Player` or `Machine` is not enough) and be a board member of `new_registrant_org`
     /// (`ENotAuthorized`), the same check `initialize_ou_vault` makes of the
     /// registrant. Aborts `EVaultRegistryMismatch` if the current slot doesn't
     /// point at this vault and `EVaultAlreadyExists` if the new one is taken.
@@ -694,7 +695,12 @@ module armature_vault::ou_receipt_vault {
     ) {
         let sender = ctx.sender();
         assert_role(vault, Role::Edit, editor_org, sender);
-        assert!(editor_org.id() == vault.anchor_ou_id, EAnchorRequired);
+        // Acting as the anchor means sitting on its board: a Player or Machine
+        // Edit principal satisfies `assert_role` with any OU passed in.
+        assert!(
+            editor_org.id() == vault.anchor_ou_id && editor_org.is_governance_member(sender),
+            EAnchorRequired,
+        );
         assert!(new_registrant_org.is_governance_member(sender), ENotAuthorized);
 
         let storage_unit_id = vault.storage_unit_id;
@@ -714,8 +720,9 @@ module armature_vault::ou_receipt_vault {
 
     /// M2: free the registry slot for this vault's (SSU, `vault.registrant_ou_id`,
     /// `vault.anchor_ou_id`) key and effectively brick the vault by clearing its
-    /// ACL. The caller must act through the anchor (`editor_org` is the anchor,
-    /// `EAnchorRequired`), and the vault must be empty (`non_empty_assets == 0`).
+    /// ACL. The caller must act through the anchor (`editor_org` is the anchor and
+    /// the caller is on its board, `EAnchorRequired`), and the vault must be empty
+    /// (`non_empty_assets == 0`).
     /// Only the anchor may do this because it wipes the anchor too.
     ///
     /// Sui shared objects cannot be deleted once shared (see
@@ -738,7 +745,12 @@ module armature_vault::ou_receipt_vault {
     ) {
         let sender = ctx.sender();
         assert_role(vault, Role::Edit, editor_org, sender);
-        assert!(editor_org.id() == vault.anchor_ou_id, EAnchorRequired);
+        // Acting as the anchor means sitting on its board: a Player or Machine
+        // Edit principal satisfies `assert_role` with any OU passed in.
+        assert!(
+            editor_org.id() == vault.anchor_ou_id && editor_org.is_governance_member(sender),
+            EAnchorRequired,
+        );
         assert!(vault.non_empty_assets == 0, EVaultNonEmpty);
 
         let key = VaultKey {

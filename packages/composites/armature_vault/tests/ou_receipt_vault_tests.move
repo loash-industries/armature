@@ -1847,4 +1847,56 @@ module armature_vault::ou_receipt_vault_tests {
         ts::return_shared(v);
         other
     }
+
+    /// A `Player` on `Edit` who is not on the anchor's board cannot pass the
+    /// anchor OU to deinitialize.
+    #[test]
+    #[expected_failure(abort_code = vault::EAnchorRequired)]
+    fun deinit_rejects_player_editor_passing_the_anchor() {
+        let mut scenario = ts::begin(AWAR_M1);
+        let (officers, _, _) = registered_vault(&mut scenario);
+        grant_player_edit(&mut scenario, officers, OUTSIDER);
+
+        ts::next_tx(&mut scenario, OUTSIDER);
+        let mut reg = ts::take_shared<vault::OuReceiptVaultRegistry>(&scenario);
+        let mut v = ts::take_shared<OuReceiptVault>(&scenario);
+        let officers_ou = ts::take_shared_by_id<OU>(&scenario, officers);
+        vault::deinitialize_ou_vault(&mut reg, &mut v, &officers_ou, scenario.ctx());
+        abort
+    }
+
+    /// A `Player` on `Edit` who is not on the anchor's board cannot pass the
+    /// anchor OU to re-key the vault into an OU it controls.
+    #[test]
+    #[expected_failure(abort_code = vault::EAnchorRequired)]
+    fun update_registry_key_rejects_player_editor_passing_the_anchor() {
+        let mut scenario = ts::begin(AWAR_M1);
+        let (officers, _, _) = registered_vault(&mut scenario);
+        let mine = make_ou(&mut scenario, OUTSIDER, vector[OUTSIDER]);
+        grant_player_edit(&mut scenario, officers, OUTSIDER);
+
+        ts::next_tx(&mut scenario, OUTSIDER);
+        let mut reg = ts::take_shared<vault::OuReceiptVaultRegistry>(&scenario);
+        let mut v = ts::take_shared<OuReceiptVault>(&scenario);
+        let officers_ou = ts::take_shared_by_id<OU>(&scenario, officers);
+        let mine_ou = ts::take_shared_by_id<OU>(&scenario, mine);
+        vault::update_registry_key(&mut reg, &mut v, &officers_ou, &mine_ou, scenario.ctx());
+        abort
+    }
+
+    /// `officers` (acting as AWAR_OFFICER) lists `player` on `Edit`.
+    fun grant_player_edit(scenario: &mut ts::Scenario, officers: ID, player: address) {
+        ts::next_tx(scenario, AWAR_OFFICER);
+        let mut v = ts::take_shared<OuReceiptVault>(scenario);
+        let officers_ou = ts::take_shared_by_id<OU>(scenario, officers);
+        vault::grant(
+            &mut v,
+            &officers_ou,
+            vector[vault::role_edit()],
+            vector[acl::player(player)],
+            scenario.ctx(),
+        );
+        ts::return_shared(officers_ou);
+        ts::return_shared(v);
+    }
 }
