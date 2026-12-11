@@ -5,18 +5,32 @@
   "packages": {
     "armature_token": {
       "originalId": "0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063",
-      "publishedAt": "0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063",
+      "publishedAt": "0xdebdfa3d427c20c3c71f3ed406e53688493ad2b3b9ffa1ecee0953a5a02145f3",
       "upgradeCap": "0x661ebaa969d50ed4faa5c4ba7c8adfe2ca48581c082c8574997429132b3f8369",
-      "version": 1,
-      "toolchain": "1.81.0",
-      "sourceCommit": "baeaaa32a47dd4fbd7ad82ff3929dfa5609e8ee5",
-      "sourceHash": "2ed386125a7c4bb9ed01542afab3d14848c332b4187eaaf43e60ea5b2c0ce6a8",
+      "version": 2,
+      "toolchain": "1.86.0",
+      "sourceCommit": "569e0fd01b4ba56cbb2ad630b1ef0c556aee209f",
+      "sourceHash": "a9554e4dfe1e585fb977193aa433df5a76798404c414ace7583f98dd87ba917f",
       "sourceVerified": "git",
       "custody": {
         "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
         "vault": "0x0900fd4f03c728196db14541debd82459be850204687a9d409bec7269b005e56"
       },
-      "linked": {}
+      "linked": {},
+      "digest": "5ygraxkfc2GQxkeLwGKk1AGpYv59bb6gm9HEtwZUrsJS",
+      "txDigest": "5ygraxkfc2GQxkeLwGKk1AGpYv59bb6gm9HEtwZUrsJS",
+      "upgradeDigest": "2011f51ff44e75dbf7ccae3a2ae2d290834a52425fa895b8d14fb7df4fac8705",
+      "releasedAt": "2026-12-11T05:06:40Z",
+      "proposalId": "0x7d1d1c8c224cc962d4271c649f25eaf382b210fc6e704e9597fe759307df1f16",
+      "history": [
+        {
+          "version": 1,
+          "publishedAt": "0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063",
+          "sourceCommit": "baeaaa32a47dd4fbd7ad82ff3929dfa5609e8ee5",
+          "sourceHash": "2ed386125a7c4bb9ed01542afab3d14848c332b4187eaaf43e60ea5b2c0ce6a8",
+          "linked": {}
+        }
+      ]
     }
   }
 }
