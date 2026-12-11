@@ -22,7 +22,9 @@ Subcommands:
                                 (it was blocked on that dependency and now isn't), and
                                 which differs from its record. Each is marked blocked
                                 when a dependency still has unreleased changes.
-  package-dir NAME              Print the directory under packages/ of Move package NAME.
+  package-dir NAME              Print the directory under packages/ of package NAME: its
+                                directory name (what signer-api's release metadata
+                                carries) or its Move name.
   record --env E --package P ...
                                 After an executed upgrade: write the new version into
                                 deployments/E.json (moving the previous one into history)
@@ -71,6 +73,13 @@ def package_dirs() -> dict[str, Path]:
             name = tomllib.loads(manifest.read_text())["package"]["name"]
             out[name] = d
     return out
+
+
+def package_dir(name: str) -> Path | None:
+    """The directory of a package named by directory or by Move name."""
+    dirs = package_dirs()
+    by_dir = {d.name: d for d in dirs.values()}
+    return by_dir.get(name) or dirs.get(name)
 
 
 def dir_names() -> dict[str, str]:
@@ -373,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
                 }
             )
         elif args.cmd == "package-dir":
-            d = package_dirs().get(args.name)
+            d = package_dir(args.name)
             if d is None:
                 raise GateError(f"no package named {args.name!r} under packages/")
             print(d.name)
