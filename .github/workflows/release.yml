@@ -12,6 +12,11 @@
 #   propose   the same, then signer-api submits a ProposeUpgrade and votes yes
 #   execute   after the human vote: signer-api executes the upgrade, then a
 #             records PR updates Published.toml and deployments/<env>.json
+#   governance-propose / governance-execute
+#             a fixed release team governance change (input governance):
+#             signer-api builds the payload itself, submits it and votes yes;
+#             after the human vote it executes it. package matters only for
+#             create-package-info. See docs/releases.md.
 #
 # Trust: signer-api accepts only a GitHub OIDC token minted by this file on
 # refs/heads/main, in the GitHub Environment release-<env>, and builds the
@@ -37,8 +42,13 @@ on:
           - armature_mvr
       action:
         type: choice
-        options: [dry-run, propose, execute]
+        options: [dry-run, propose, execute, governance-propose, governance-execute]
         default: dry-run
+      governance:
+        description: Governance change (governance-propose only)
+        type: choice
+        options: [none, enable-create-package-info, create-package-info]
+        default: none
       proposal_id:
         description: Proposal to execute (execute only)
         type: string
@@ -109,7 +119,7 @@ jobs:
 
   release:
     needs: plan
-    if: needs.plan.outputs.package != ''
+    if: needs.plan.outputs.package != '' && !startsWith(inputs.action, 'governance-')
     runs-on: ubuntu-latest
     environment: release-${{ inputs.env }}
     permissions:
@@ -267,6 +277,77 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "### Executed: $PACKAGE on $MOVE_ENV" >> "$GITHUB_STEP_SUMMARY"
           echo "$res" | jq -r '"Version \(.version) at `\(.packageId // .publishedAt)`, tx `\(.txDigest)`."' >> "$GITHUB_STEP_SUMMARY"
+
+  # Release team governance (ARMATURE-56). The team's own governance needs the
+  # seat's vote, so signer-api proposes and executes a few fixed changes. It
+  # builds every payload from its own configuration; this job only names one.
+  governance:
+    if: github.ref == 'refs/heads/main' && startsWith(inputs.action, 'governance-')
+    runs-on: ubuntu-latest
+    environment: release-${{ inputs.env }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MOVE_ENV: ${{ inputs.env }}
+      PACKAGE: ${{ inputs.package }}
+      ACTION: ${{ inputs.action }}
+      KIND: ${{ inputs.governance }}
+      PROPOSAL_ID: ${{ inputs.proposal_id }}
+      SIGNER_API_URL: ${{ vars.SIGNER_API_URL }}
+      RELEASES_URL: ${{ vars.ARMATURE_RELEASES_URL }}
+    steps:
+      - name: Check inputs
+        run: |
+          if [ -z "$SIGNER_API_URL" ]; then
+            echo "::error::vars.SIGNER_API_URL is not set on environment release-$MOVE_ENV"; exit 1
+          fi
+          if [ "$ACTION" = governance-propose ] && [ "$KIND" = none ]; then
+            echo "::error::governance-propose needs input governance"; exit 1
+          fi
+          if [ "$ACTION" = governance-execute ] && ! [[ "$PROPOSAL_ID" =~ ^0x[0-9a-fA-F]{1,64}$ ]]; then
+            echo "::error::governance-execute needs proposal_id"; exit 1
+          fi
+
+      # Every signer-api call mints a fresh token: each one is accepted once.
+      - name: Call signer-api
+        run: |
+          call() {
+            token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
+            out=$(curl -sS -X POST -H "Authorization: Bearer $token" -H 'content-type: application/json' \
+              --data "$2" -w '\n%{http_code}' "$SIGNER_API_URL$1")
+            code=${out##*$'\n'}
+            body=${out%$'\n'*}
+            echo "$body" | jq . || echo "$body"
+            if [ "$code" -ge 300 ]; then echo "::error::signer-api POST $1 returned $code: $body"; exit 1; fi
+            RES="$body"
+          }
+          if [ "$ACTION" = governance-propose ]; then
+            call /v1/armature/releases/governance/propose \
+              "$(jq -nc --arg env "$MOVE_ENV" --arg kind "$KIND" --arg package "$PACKAGE" \
+                '{env:$env, kind:$kind, package:$package}')"
+            id=$(echo "$RES" | jq -r .proposalId)
+            {
+              echo "### Governance proposed: $KIND on $MOVE_ENV"
+              echo ""
+              echo "Proposal \`$id\`. signer-api voted yes: $(echo "$RES" | jq -r .voted)."
+              echo ""
+              echo '```json'
+              echo "$RES" | jq .payload
+              echo '```'
+              [ -n "$RELEASES_URL" ] && echo "" && echo "Vote at $RELEASES_URL"
+              echo ""
+              echo "Once it passes, dispatch again with action governance-execute and proposal_id $id."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            call "/v1/armature/releases/governance/$PROPOSAL_ID/execute" '{}'
+            {
+              echo "### Governance executed on $MOVE_ENV"
+              echo ""
+              echo "$RES" | jq -r '"\(.kind), tx `\(.txDigest)`" + (if .packageInfoId then ", PackageInfo `\(.packageInfoId)`" else "" end) + "."'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # Records PR: Published.toml and deployments/<env>.json only, opened by the
   # release GitHub App (so pr.yml runs on it). A person approves and merges it;
