@@ -14,6 +14,10 @@
       "digest": "E65KsPudEzGpZaVQ5J3AQXc7oq7mh2XcmXqhHVoLbdvg",
       "sourceHash": "3e41811a38d99b9250b84dd6ca993252e9161b3518ffc89b3f321a72b7be1974",
       "sourceVerified": "git",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
       "linked": {}
     },
     "armature_framework": {
@@ -26,6 +30,10 @@
       "digest": "ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A",
       "sourceHash": "7f00f192eee87ad27796dcbb02a943146fbd67cc85f911b72e090b9c16077281",
       "sourceVerified": "bytecode",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
       "linked": {
         "armature_staking": 1
       },
@@ -49,6 +57,10 @@
       "digest": "7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL",
       "sourceHash": "533d2dbc4ed616b25a280f2d6c6152b9d11e53aa6431dbe64f126530e85ffd83",
       "sourceVerified": "bytecode",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
       "linked": {
         "armature_staking": 1,
         "armature_framework": 2
@@ -80,6 +92,10 @@
       "upgradeDigest": "27a5f5b453082472d1b0b18395c89e1a83d57b3829cf0be17c04c3cd25ff792f",
       "sourceCommit": "661c99e",
       "sourceHash": "6fd61ceb97a0e2d166bb49a67b1337f594dc4b43159bdb7c134782b42ea63a19",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x2d02ae232c27e716bbb4d71b598c691071cd0940807bd82c6c99ef8ebb09f529"
+      },
       "linked": {
         "armature_staking": 1,
         "armature_framework": 2

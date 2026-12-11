@@ -17,8 +17,9 @@
 #             signer-api builds the payload itself, submits it and votes yes;
 #             after the human vote it executes it. package matters only for
 #             create-package-info and adopt-upgrade-cap. An adopt-upgrade-cap
-#             proposal is executed by the cap's owner, not here, since the
-#             handler takes the cap by value. See docs/releases.md.
+#             proposal is executed by a release team member who owns the cap,
+#             not here, since the handler takes the cap by value. See
+#             docs/releases.md.
 #   git-versioning-backfill
 #             signer-api records each version's source commit (from
 #             deployments/<env>.json on main) on the package's MVR
@@ -346,7 +347,7 @@ jobs:
               [ -n "$RELEASES_URL" ] && echo "" && echo "Vote at $RELEASES_URL"
               echo ""
               if [ "$KIND" = adopt-upgrade-cap ]; then
-                echo "Once it passes, the cap's owner executes it with board_voting::ticket_from_vote and upgrade_ops::execute_adopt_upgrade_cap (docs/release-onboarding.md, Step 3)."
+                echo "Once it passes, a release team member who owns the cap (the publisher transfers it to one first) executes it with board_voting::ticket_from_vote and upgrade_ops::execute_adopt_upgrade_cap (docs/release-onboarding.md, Step 3)."
               else
                 echo "Once it passes, dispatch again with action governance-execute and proposal_id $id."
               fi
