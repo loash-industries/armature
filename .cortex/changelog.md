@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — add armature_mvr package for MVR PackageInfo creation (ARMATURE-56)
+
+Added a new `armature_mvr` package with `CreatePackageInfo { cap_id, package_id, recipient }` and `package_info_ops::execute_create_package_info`. In one transaction the handler loans a vaulted `UpgradeCap` through `VAULT_BORROW` (borrow scope `UpgradeCap` only), checks the target package, calls MVR `package_info::new`, transfers the `PackageInfo` to the recipient, returns the cap, and emits `PackageInfoCreated`. It targets the ptu env (the release team's framework); for ptu, the MVR `package_info` git dependency is replaced with `use-environment = "testnet"`. Includes 5 tests, `docs/armature-mvr.md`, a package-boundaries link, a prettier step in `pr.yml`, and a `.gitignore` entry for the build dir. Not yet published.
+
 ## 2026-12-11 — add ADR 0001: release trains (ARMATURE-60)
 
 - Added `docs/adr/0001-release-trains.md`, deciding how upgrades of interdependent packages (staking → framework → proposals/world_bridge/trading/vault) are ordered under release-team custody: one proposal per package in dependency order, with a source-equals-chain gate (hash of each package's `sources/` tree and `Move.toml` versus the last release record). Routine upgrades don't force a train; floor-raising releases run as their own security train.
