@@ -73,6 +73,12 @@ class IndependentReleases(unittest.TestCase):
         self.git("add", "-A")
         self.commit("change framework")
 
+    def next_version(self, pkg):
+        """The version after the one recorded for pkg on ptu: the tests run on
+        the live records, which move with every release."""
+        data = json.loads((self.repo / "deployments/ptu.json").read_text())
+        return data["packages"][pkg]["version"] + 1
+
     def record(self, pkg, version):
         self.gate(
             "record",
@@ -115,7 +121,7 @@ class IndependentReleases(unittest.TestCase):
         self.gate("check", "--env", "ptu", "--package", "armature_framework")
 
         before_records = self.git("rev-parse", "HEAD")
-        self.record("armature_framework", 3)
+        self.record("armature_framework", self.next_version("armature_framework"))
         rec = json.loads((self.repo / "deployments/ptu.json").read_text())["packages"]
         self.assertEqual(rec["armature_framework"]["linked"], {"armature_staking": 1})
 
@@ -145,7 +151,7 @@ class IndependentReleases(unittest.TestCase):
         # The framework's records merge unblocks proposals, which has changes of
         # its own; mvr, which has none, still isn't proposed.
         before_records = self.git("rev-parse", "HEAD")
-        self.record("armature_framework", 3)
+        self.record("armature_framework", self.next_version("armature_framework"))
         self.assertEqual(self.changed(before_records), {("ptu", "armature_proposals"): []})
         self.gate("check", "--env", "ptu", "--package", "armature_proposals")
 
@@ -161,12 +167,13 @@ class IndependentReleases(unittest.TestCase):
         self.assertEqual(self.changed(base), {})
 
     def test_record_refuses_a_skipped_version(self):
+        skipped = self.next_version("armature_framework") + 1
         p = self.gate("record", "--env", "ptu", "--package", "armature_framework",
-                      "--published-at", "0x1", "--version", "5", "--tx-digest", "TX",
+                      "--published-at", "0x1", "--version", str(skipped), "--tx-digest", "TX",
                       "--upgrade-digest", "00", "--commit", "HEAD", "--toolchain", "1.86.0",
                       check=False)
         self.assertNotEqual(p.returncode, 0)
-        self.assertIn("refusing to record version 5", p.stderr)
+        self.assertIn(f"refusing to record version {skipped}", p.stderr)
 
 
 if __name__ == "__main__":
