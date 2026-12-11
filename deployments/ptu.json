@@ -83,6 +83,7 @@
       ]
     },
     "armature_mvr": {
+      "autoPropose": false,
       "originalId": "0x9950c4f45cf55c6b7afb15533b77964c18f66be2b41c7150cb2ce50ad24b07c3",
       "publishedAt": "0x9950c4f45cf55c6b7afb15533b77964c18f66be2b41c7150cb2ce50ad24b07c3",
       "upgradeCap": "0xbb8a0700ac81768bcbd1c08cfae96743d8663eb54b0494eda46b92de07ddb97b",

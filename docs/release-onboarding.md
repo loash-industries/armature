@@ -6,7 +6,7 @@ This is the runbook for moving one more package into the release team's vault, s
 
 Check three things first.
 
-The package's local dependencies have to be in the records. signer-api builds packages with local dependencies as release trains ([ADR 0001](adr/0001-release-trains.md)): it recomputes each dependency's `sourceHash` from the commit and refuses the build unless it matches the dependency's record in `deployments/<env>.json`. So every dependency needs a complete record (Step 4) before a dependent can be released.
+The package's local dependencies have to be in the records. signer-api builds a package with local dependencies only when they are released ([ADR 0002](adr/0002-independent-releases.md)): it recomputes each dependency's `sourceHash` from the commit and refuses the build unless it matches the dependency's record in `deployments/<env>.json`. So every dependency needs a complete record (Step 4) before a dependent can be released.
 
 The env has to have a release team and a GitHub Environment. For `testnet_stillness` and `ptu` the environments `release-testnet_stillness` and `release-ptu` exist (triex-root-infra `github_environments.tf`), and signer-api accepts both (`RELEASE_OIDC_ENVIRONMENTS` in signer-api-workload's prd values). The release team for both is OU `0x3858…2f36`, with vault `0x2d02…f529`.
 

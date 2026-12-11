@@ -1,30 +1,34 @@
 # Releasing a Package
 
-Packages whose UpgradeCap sits in the release team's vault are upgraded through `.github/workflows/release.yml`. The workflow never signs anything. It checks the package, builds it, and asks signer-api to propose, and later execute, a `ProposeUpgrade` on the release team. signer-api rebuilds the commit itself and proposes its own digest, so CI's digest is only a cross-check. A human board member votes in between. The ordering rules for packages that depend on each other are in [ADR 0001](adr/0001-release-trains.md), and bringing a new package into custody is in [release-onboarding.md](release-onboarding.md).
+Packages whose UpgradeCap sits in the release team's vault are upgraded through `.github/workflows/release.yml`. The workflow never signs anything. It checks the package, builds it, and asks signer-api to propose, and later execute, a `ProposeUpgrade` on the release team. signer-api rebuilds the commit itself and proposes its own digest, so CI's digest is only a cross-check. A human board member votes in between. Every package is released on its own ([ADR 0002](adr/0002-independent-releases.md)), and bringing a new package into custody is in [release-onboarding.md](release-onboarding.md).
 
-## Running a Release
+## How a Release Happens
 
-Dispatch the Release workflow on main with an env, a package, and an action.
+A person merges a change to main, and a person votes. The rest runs on its own.
 
-Start with `dry-run`. It runs the gate, builds the package, and asks signer-api to rebuild the same commit and compare digests. Nothing goes on chain.
+When a merge changes a recorded package's `sources/` or `Move.toml`, `release-on-merge.yml` dispatches `release.yml` with action `propose` for that package in every env whose `deployments/<env>.json` records it. The run gates and builds the package, and signer-api submits the proposal and votes yes. A record with `"autoPropose": false` opts a package out, which `armature_mvr` does until signer-api lists it as a release target.
 
-Then run `propose`. signer-api submits the proposal and votes yes, and the run summary shows the proposal ID and where to vote. The human member votes on the armature-app-api releases page. The proposal expires after seven days.
+The board member votes on the armature-app-api releases page within seven days. That vote passes the proposal, and the releases page dispatches `release.yml` with action `execute` and the proposal ID. signer-api executes the upgrade with the bytes it built at proposal time. An execute run reads the package from the proposal, so its dispatch carries only the env and the proposal ID, and it skips the gate, tests, and build, which would judge current main rather than the commit that was voted.
 
-Once it has passed, dispatch again with `execute` and the proposal ID. signer-api executes the upgrade with the bytes it built at proposal time. The `records` job then opens a records PR, which touches only `deployments/<env>.json` and the package's `Published.toml`. It needs one approval, like any PR to main, and then a merge (auto-merge stays off because triex-root-infra manages the repo settings). Merge it before releasing anything that depends on this package.
+The execute run's `records` job then opens a records PR, which touches only `deployments/<env>.json` and the package's `Published.toml`, waits for `pr.yml` to pass on it, and merges it with the release GitHub App. If the merge fails, the run fails and the PR stays open for a person to approve and merge.
 
-## Trains
+## Dispatching by Hand
 
-A package with dependents, or with unreleased dependencies, is released as a train ([ADR 0001](adr/0001-release-trains.md)). Dispatch `propose` with `include_dependents` to release the package and then relink every recorded package that depends on it, or with `include_deps` to release unreleased dependencies first. The `plan` job lists the train's steps in dependency order and works on the first one that isn't released.
+Every step can still be dispatched from the Actions tab with an env, a package, and an action. `dry-run` runs the gate, builds the package, and asks signer-api to rebuild the same commit and compare digests, without touching the chain. `propose` and `execute` do what the automatic triggers do. Execute by hand when the deciding vote was cast somewhere other than the releases page.
 
-The records are the train's state, so nothing else is stored. After a step executes and its records PR merges, dispatch `propose` again with the same inputs and the train moves to the next step. If a proposal expires, the same dispatch proposes that step again. When every step is released, the run says the train is complete and does nothing.
+`allow_unchanged` releases a package whose source hasn't changed since its last release. That's how a dependent is relinked against a newer dependency, which is never done automatically. Relink when the dependent needs something the new dependency added, or straight after a release that raises `MIN_SUPPORTED`.
 
-A package counts as released in an env when its source hash matches its record and every dependency's recorded version equals the version it links, which the record keeps in `linked`. That second condition is what makes a dependent with unchanged source a step in the train: once the framework is recorded at v3, proposals linking v2 is pending until it's relinked. `execute` always works on the named package and ignores the train inputs.
+## Packages That Depend on Each Other
+
+Releasing a package changes nothing for the packages that depend on it. They keep calling the version they linked until they're released themselves, so a routine framework release needs no proposals release, and no vote on one.
+
+The one ordering rule is that a package can't be released while a local dependency, direct or transitive, has unreleased changes. A local dependency compiles from the source in the commit but links the version its `Published.toml` names, and those only agree when the source equals the last release. If a merge changes the framework and proposals together, the framework is proposed and proposals waits. When the framework's records PR merges, `release-on-merge.yml` sees that proposals' dependency was released and dispatches proposals, since it still has changes of its own.
 
 ## The Gate
 
-`scripts/release_gate.py check` refuses a release when a local dependency, direct or transitive, has source that differs from its last release in that env, and prints the order to release them in. It also refuses a package that hasn't changed since its last release and already links its dependencies' recorded versions, unless `allow_unchanged` is set. Dependents that will lag behind are listed, not released.
+`scripts/release_gate.py check` refuses a release when a local dependency has source that differs from its last release in that env, and when the package itself hasn't changed since its last release, unless `allow_unchanged` is set. `release_gate.py changed` decides what a push proposes.
 
-The comparison uses a source hash over the git tree of the package's `sources/` and the blob of its `Move.toml`, recorded as `sourceHash` in `deployments/<env>.json`. `Published.toml`, `Move.lock`, and `tests/` don't count. `release_gate.py record` writes the new version, digest, commit, hash, and linked dependency versions after an execution, and moves the previous entry into `history`. `scripts/test_release_gate.py` walks a framework then proposals train through these records in a throwaway clone, and runs in `pr.yml`.
+The comparison uses a source hash over the git tree of the package's `sources/` and the blob of its `Move.toml`, recorded as `sourceHash` in `deployments/<env>.json`. `Published.toml`, `Move.lock`, and `tests/` don't count. `release_gate.py record` writes the new version, digest, commit, hash, and the dependency versions the new version links (`linked`, kept for reference) after an execution, and moves the previous entry into `history`. `scripts/test_release_gate.py` runs these scenarios in a throwaway clone, and runs in `pr.yml`.
 
 The backfilled records were checked two ways. `armature_framework` and `armature_proposals` on `ptu` were built from main with sui 1.86.0 and are byte-identical to their on-chain modules, once the zero self-address is replaced with the original package ID (`sourceVerified: bytecode`). Their `linked` maps come from each package's on-chain linkage table. `armature_staking` on `ptu` and `armature_token` on `testnet_stillness` were published with sui 1.81, so they were matched by git history instead (`sourceVerified: git`). The stillness framework and proposals are cycle-7 code, not main, so they have no record, and the gate refuses anything that depends on them.
 
@@ -49,9 +53,10 @@ Versions released before a package had a `PackageInfo` have no git versioning. D
 ## Setup Each Environment Needs
 
 - A GitHub Environment `release-<env>`, limited to the main branch, with the variable `SIGNER_API_URL` and optionally `ARMATURE_RELEASES_URL` for the vote link. Environments are declared in triex-root-infra `github_environments.tf`; `release-testnet_stillness` and `release-ptu` exist.
-- The release GitHub App `armature-release` (ID 6161861), installed on this repository only with contents and pull-requests write. Its ID is in each environment's variable `RELEASE_APP_ID` and its key in the environment secret `RELEASE_APP_PRIVATE_KEY`. The App is not a bypass actor, so a person approves each records PR.
+- The release GitHub App `armature-release` (ID 6161861), installed on this repository only with contents and pull-requests write. Its ID is in each environment's variable `RELEASE_APP_ID` and its key in the environment secret `RELEASE_APP_PRIVATE_KEY`. It is a bypass actor on armature's main for pull requests only, so it can merge records PRs (triex-root-infra `github_rulesets.tf`).
 - signer-api configured to accept that environment name, with the package and its cap in its allowlist ([release-onboarding.md](release-onboarding.md), Step 4).
+- armature-app-api able to dispatch `release.yml` (Actions write on this repository only), for execute on the deciding vote.
 
 ## Not Done Yet
 
-signer-api refuses packages with local dependencies until its own copy of the train check exists, so for now only `armature_token` can be released end to end. CODEOWNERS on `packages/**`, `.github/workflows/**`, and `.sui-version` still needs owners chosen.
+CODEOWNERS on `packages/**`, `.github/workflows/**`, and `.sui-version` still needs owners chosen. Depending on Armature packages through pinned MVR names instead of local paths would remove the dependency check above, but needs each package's MVR name registered first.
