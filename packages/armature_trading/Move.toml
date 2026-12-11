@@ -1,0 +1,28 @@
+[package]
+name = "armature_trading"
+edition = "2024"
+version = "0.0.1"
+
+# armature_trading wires an armature OU to the Trinary Exchange (triex) order
+# book so that deposit / order / sweep operations execute through the unified
+# ExecutionTicket<P> proposal pipeline. Standalone, optional package: consumers
+# who do not need DEX integration never pull triex.
+#
+# Target environment: testnet_stillness (cycle 7). Every dep resolves multicoin
+# to 2772c26 (0xdbb778cb...), so the OuReceiptVault's `multicoin::Balance` and
+# the TradingAccount's are the identical type across the vault <-> book handoff.
+[dependencies]
+# override = true: armature_vault pins the same armature rev; the override
+# unifies the two so `OU` and `ExecutionTicket` are one type.
+armature       = { git = "https://github.com/loash-industries/armature.git",          subdir = "packages/armature_framework", rev = "ae60685f888ac5dd4d24413fb989002ef5315c74", override = true }
+armature_vault = { git = "https://github.com/Algorithmic-Warfare/armature-vault.git", subdir = "packages/armature_vault",     rev = "3e80649b41c85704845f43e316525aff4a3a745e" }
+triex          = { git = "https://github.com/loash-industries/trinary-exchange.git",  subdir = "packages/triex",              rev = "d4b0b5a4e9867e7f57cf8becf7891810fb510e05" }
+# token (CRED) is triex's sibling package at the same rev; declared directly so
+# CreateMulticoinPool can name `token::cred::CRED` for the pool-creation fee.
+token          = { git = "https://github.com/loash-industries/trinary-exchange.git",  subdir = "packages/token",              rev = "d4b0b5a4e9867e7f57cf8becf7891810fb510e05" }
+# override = true: triex and armature_vault both depend on multicoin at 2772c26;
+# the override unifies them so there is exactly one `multicoin::Balance`.
+multicoin      = { git = "https://github.com/Algorithmic-Warfare/multicoin",           subdir = "packages/multicoin",          rev = "2772c26d24c02671726d39f167b8f772777875d9", override = true }
+
+[environments]
+testnet_stillness = "4c78adac"

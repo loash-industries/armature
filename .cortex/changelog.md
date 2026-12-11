@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — vendor armature-trading as packages/armature_trading
+
+- Copied the `armature-trading` repo (main branch) into this repo as `packages/armature_trading` in one commit, without its git history, which stays in Algorithmic-Warfare/armature-trading. Sources, tests, `Move.toml` and `Published.toml` are unchanged: it still pins `armature_framework` (ae60685) and `armature_vault` (3e80649, in the old armature-vault repo) by git rev, plus triex/token d4b0b5a and multicoin 2772c26, and targets `testnet_stillness` (cycle 7). The existing `pr.yml` build/test loop now covers the package (24 tests pass). Its README became the package README, `docs/proposal-types.md` moved to `docs/trading-proposal-types.md`, and its `.cortex` and cortex-ingest workflow were dropped; README, CLAUDE.md and `.gitignore` were updated accordingly.
+
 ## 2026-12-10 — upgrade armature_proposals on PTU to v3
 
 Upgraded `armature_proposals` on PTU from cycle-8 at c1a8de2 to ship the restored deny-list and global-pause types (#199) and ReleaseCap (#200). Proposals v3 is `0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a` (digest `7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL`, about 1.59 SUI), still linked to framework v2. The framework and staking are unchanged. The new structs (`DenyAddresses`, `UndenyAddresses`, `PauseCoin`, `UnpauseCoin`, `ReleaseCap`) have v3 as their defining package; AdoptCap's stays v2. `deployments/ptu.json` and the proposals `Published.toml` updated. Proposals 229/229.

@@ -39,6 +39,7 @@ This repo contains the on-chain Move packages only. The indexer lives in `armatu
 │   │       ├── subou/         #   create, spawn, spin-out, pause, asset/cap transfer
 │   │       ├── treasury/       #   send coin, small payments, inter-OU transfers
 │   │       └── upgrade/        #   package upgrades
+│   ├── armature_trading/       # OU trading on the Trinary Exchange order book
 │   └── armature_world_bridge/  # EVE Frontier world integration
 ├── specs/                      # Design docs, ADRs, and formal spec
 ├── proposals/                  # Proposal design docs and e2e tests
@@ -103,6 +104,7 @@ The protocol is split into three packages:
 - **armature_framework** — Core OU primitive: lifecycle, governance config, treasury vault, capability vault, charter, emergency freeze, board voting, tribe management, and the proposal execution engine (hot-potato pattern).
 - **armature_proposals** — Concrete proposal types organized by domain: admin, board, currency, security, sub-OU, treasury, and upgrades.
 - **armature_world_bridge** — Integration layer for the EVE Frontier world-contracts.
+- **armature_trading** — Proposal types that let an OU trade on the [Trinary Exchange](https://trinary.exchange) order book through a custody-held `TradingAccount` (moved from Algorithmic-Warfare/armature-trading; see [its README](packages/armature_trading/README.md) and [docs/trading-proposal-types.md](docs/trading-proposal-types.md)).
 
 ```bash
 # Build
