@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — vendor armature-vault packages into the repo
+
+Copied the Algorithmic-Warfare/armature-vault repo (cycle-8 branch) into this repo as a single commit without its git history, which stays in that repo. Its packages keep their tiered layout under `packages/{primitives,composites,extensions,integration}`: `roles` and `agreements` (primitives), `armature_vault` and `hauling_agreements` (composites), `agreement_roles` (extensions) and the unpublished `hauling_claim_tests` (integration), with sources and `Move.toml` pins unchanged. Its CI moved to `.github/workflows/vault-move-test.yml` (path-limited, SHA-pinned actions, read-only permissions), its README became `docs/armature-vault.md`, and its coverage script lives at `scripts/vault_move_coverage.py`. Updated README, CLAUDE.md, `.gitignore` and the overview to list the new packages.
+
 ## 2026-12-10 — upgrade armature_proposals on PTU to v3
 
 Upgraded `armature_proposals` on PTU from cycle-8 at c1a8de2 to ship the restored deny-list and global-pause types (#199) and ReleaseCap (#200). Proposals v3 is `0x89191959894ee08249e20038295436e8fb3f32392f81f9c244a364af94482b8a` (digest `7Rjym8WqpdjPeiRUjr2795AwdeqVC24VXzxHP1GFBteL`, about 1.59 SUI), still linked to framework v2. The framework and staking are unchanged. The new structs (`DenyAddresses`, `UndenyAddresses`, `PauseCoin`, `UnpauseCoin`, `ReleaseCap`) have v3 as their defining package; AdoptCap's stays v2. `deployments/ptu.json` and the proposals `Published.toml` updated. Proposals 229/229.
