@@ -8,14 +8,23 @@ Subcommands:
   check --env E --package P     The source-equals-chain gate. Fails unless every local
                                 dependency of P, direct or transitive, has the source it
                                 was last released with in deployments/E.json, and P itself
-                                has changed since its last release (--allow-unchanged
+                                needs a release: its source changed, or a dependency has a
+                                newer recorded version than P links (--allow-unchanged
                                 skips that). Lists dependents that will lag.
+  plan --env E --package P [--include-deps] [--include-dependents]
+                                A release train: P, optionally its dependencies and its
+                                dependents, in dependency order, each marked released or
+                                pending. The next step is the first pending one. The
+                                records are the train's state, so re-running after a
+                                records PR merges, or after a proposal expires, resumes it.
   record --env E --package P ...
                                 After an executed upgrade: write the new version into
                                 deployments/E.json (moving the previous one into history)
                                 and into packages/P/Published.toml.
 
-The source hash covers what reaches the bytecode: the git tree of packages/P/sources and
+A package needs a release when its source hash differs from its record, or when a
+dependency's recorded version is newer than the one recorded in its `linked` map (the
+dependency versions its current release links). The source hash covers what reaches the bytecode: the git tree of packages/P/sources and
 the blob of packages/P/Move.toml. Published.toml, Move.lock and tests/ are left out, so a
 records PR does not change it. See docs/adr/0001-release-trains.md.
 """
@@ -116,6 +125,80 @@ def load_deployments(env: str) -> dict:
     return json.loads(path.read_text())
 
 
+def stale_links(records: dict, g: dict[str, list[str]], pkg: str) -> dict[str, list[int]]:
+    """Dependencies whose recorded version is newer than the one pkg links:
+    {dep: [linked, recorded]}. Packages without a `linked` map are not judged."""
+    linked = records.get(pkg, {}).get("linked")
+    if linked is None:
+        return {}
+    out = {}
+    for dep in closure(g, pkg):
+        rec = records.get(dep)
+        if rec is None:
+            continue
+        have = linked.get(dep)
+        if have is None or rec["version"] > have:
+            out[dep] = [have, rec["version"]]
+    return out
+
+
+def release_state(records: dict, g: dict[str, list[str]], pkg: str) -> dict:
+    """Whether pkg needs a release in this env, and why."""
+    rec = records.get(pkg)
+    if rec is None:
+        return {"package": pkg, "state": "unrecorded", "reasons": ["no record"]}
+    reasons = []
+    if rec.get("sourceHash") != source_hash(pkg):
+        reasons.append("source changed" if rec.get("sourceHash") else "no sourceHash")
+    for dep, (have, now) in stale_links(records, g, pkg).items():
+        reasons.append(f"links {dep} v{have}, recorded v{now}")
+    return {"package": pkg, "state": "pending" if reasons else "released", "reasons": reasons}
+
+
+def topo(g: dict[str, list[str]], pkgs: set[str]) -> list[str]:
+    """pkgs in dependency order (dependencies first), ties by name."""
+    order: list[str] = []
+    for p in sorted(g):
+        for q in closure(g, p) + [p]:
+            if q in pkgs and q not in order:
+                order.append(q)
+    return order
+
+
+def plan(env: str, pkg: str, include_deps: bool, include_dependents: bool) -> dict:
+    g = graph()
+    if pkg not in g:
+        raise GateError(f"unknown package {pkg}; packages: {', '.join(sorted(g))}")
+    records = load_deployments(env)["packages"]
+    members = {pkg}
+    if include_deps:
+        members |= set(closure(g, pkg))
+    if include_dependents:
+        members |= {d for d in dependents(g, pkg) if d in records}
+        if include_deps:
+            for d in list(members):
+                members |= set(closure(g, d))
+    steps = [release_state(records, g, p) for p in topo(g, members)]
+    for s in steps:
+        if s["state"] == "unrecorded":
+            raise GateError(
+                f"{s['package']} has no record in deployments/{env}.json; publish and record it "
+                "before it can be part of a train"
+            )
+    # Every step must pass the gate in turn: anything a step depends on outside
+    # the train has to be released already.
+    for member in members:
+        for dep in closure(g, member):
+            if dep not in members and release_state(records, g, dep)["state"] != "released":
+                raise GateError(
+                    f"{member} depends on {dep}, which has unreleased changes and is not in "
+                    "this train; set include_deps or release it first"
+                )
+    pending = [s["package"] for s in steps if s["state"] == "pending"]
+    nxt = pending[0] if pending else None
+    return {"env": env, "package": pkg, "steps": steps, "next": nxt}
+
+
 def check(env: str, pkg: str, allow_unchanged: bool) -> dict:
     g = graph()
     if pkg not in g:
@@ -144,12 +227,12 @@ def check(env: str, pkg: str, allow_unchanged: bool) -> dict:
         )
 
     current = source_hash(pkg)
-    recorded = records[pkg].get("sourceHash")
-    unchanged = recorded == current
+    state = release_state(records, g, pkg)
+    unchanged = state["state"] == "released"
     if unchanged and not allow_unchanged:
         raise GateError(
-            f"{pkg} is unchanged since its last release in {env} (sourceHash {current[:12]}); "
-            "nothing to release"
+            f"{pkg} is unchanged since its last release in {env} (sourceHash {current[:12]}) "
+            "and links its dependencies' recorded versions; nothing to release"
         )
 
     lagging = [d for d in dependents(g, pkg) if d in records]
@@ -158,6 +241,7 @@ def check(env: str, pkg: str, allow_unchanged: bool) -> dict:
         "env": env,
         "sourceHash": current,
         "unchanged": unchanged,
+        "reasons": state["reasons"],
         "dependencies": closure(g, pkg),
         "lagging": lagging,
         "upgradeCap": records[pkg]["upgradeCap"],
@@ -202,8 +286,24 @@ def record(args: argparse.Namespace) -> dict:
         )
     previous = {
         k: rec[k]
-        for k in ("version", "publishedAt", "digest", "txDigest", "sourceCommit", "sourceHash")
+        for k in (
+            "version",
+            "publishedAt",
+            "digest",
+            "txDigest",
+            "sourceCommit",
+            "sourceHash",
+            "linked",
+        )
         if k in rec
+    }
+    # The gate let this build through only if every dependency was released
+    # and recorded, so the new version links each one's recorded version.
+    g = graph()
+    linked = {
+        dep: data["packages"][dep]["version"]
+        for dep in closure(g, args.package)
+        if dep in data["packages"]
     }
     history = rec.setdefault("history", [])
     history.append(previous)
@@ -216,6 +316,7 @@ def record(args: argparse.Namespace) -> dict:
             "upgradeDigest": args.upgrade_digest,
             "sourceCommit": args.commit,
             "sourceHash": source_hash(args.package, args.commit),
+            "linked": linked,
             "toolchain": args.toolchain,
             "releasedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
@@ -253,6 +354,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--env", required=True)
     c.add_argument("--package", required=True)
     c.add_argument("--allow-unchanged", action="store_true")
+    pl = sub.add_parser("plan")
+    pl.add_argument("--env", required=True)
+    pl.add_argument("--package", required=True)
+    pl.add_argument("--include-deps", action="store_true")
+    pl.add_argument("--include-dependents", action="store_true")
     r = sub.add_parser("record")
     r.add_argument("--env", required=True)
     r.add_argument("--package", required=True)
@@ -288,6 +394,16 @@ def main(argv: list[str] | None = None) -> int:
                     "published_at": result["publishedAt"],
                     "version": result["version"],
                 }
+            )
+        elif args.cmd == "plan":
+            result = plan(args.env, args.package, args.include_deps, args.include_dependents)
+            for st in result["steps"]:
+                why = f" ({'; '.join(st['reasons'])})" if st["reasons"] else ""
+                mark = "->" if st["package"] == result["next"] else "  "
+                print(f"{mark} {st['package']}: {st['state']}{why}", file=sys.stderr)
+            print(json.dumps(result, indent=2))
+            write_github_output(
+                {"next": result["next"] or "", "done": result["next"] is None}
             )
         elif args.cmd == "record":
             print(json.dumps(record(args), indent=2))

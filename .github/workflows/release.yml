@@ -3,6 +3,11 @@
 # Dispatched by hand, one run per env and package. See docs/releases.md and
 # docs/adr/0001-release-trains.md.
 #
+# With include_deps or include_dependents, a dispatch plans a release train
+# (release_gate.py plan) and works on its next step only. Re-dispatch with the
+# same inputs after each step's records PR merges; the records say which steps
+# are done, so the train resumes where it stopped.
+#
 #   dry-run   gate, build, and ask signer-api to rebuild and compare digests
 #   propose   the same, then signer-api submits a ProposeUpgrade and votes yes
 #   execute   after the human vote: signer-api executes the upgrade, then a
@@ -38,6 +43,14 @@ on:
         description: Proposal to execute (execute only)
         type: string
         default: ""
+      include_deps:
+        description: Train - release unreleased dependencies first
+        type: boolean
+        default: false
+      include_dependents:
+        description: Train - release dependents after, relinked to the new version
+        type: boolean
+        default: false
       allow_unchanged:
         description: Release a package whose source is unchanged since its last release
         type: boolean
@@ -54,8 +67,49 @@ env:
   OIDC_AUDIENCE: signer-api-release
 
 jobs:
-  release:
+  # Which package this dispatch works on: the input itself, or for a train the
+  # first step that isn't released yet.
+  plan:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.plan.outputs.package }}
+    env:
+      MOVE_ENV: ${{ inputs.env }}
+      INPUT_PACKAGE: ${{ inputs.package }}
+      ACTION: ${{ inputs.action }}
+      INCLUDE_DEPS: ${{ inputs.include_deps }}
+      INCLUDE_DEPENDENTS: ${{ inputs.include_dependents }}
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        run: |
+          if [ "$ACTION" = execute ] || \
+             { [ "$INCLUDE_DEPS" != true ] && [ "$INCLUDE_DEPENDENTS" != true ]; }; then
+            echo "package=$INPUT_PACKAGE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/release_gate.py plan --env "$MOVE_ENV" --package "$INPUT_PACKAGE" \
+            $([ "$INCLUDE_DEPS" = true ] && echo --include-deps) \
+            $([ "$INCLUDE_DEPENDENTS" = true ] && echo --include-dependents) > "$RUNNER_TEMP/plan.json"
+          next=$(jq -r '.next // empty' "$RUNNER_TEMP/plan.json")
+          echo "package=$next" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Train for $INPUT_PACKAGE on $MOVE_ENV"
+            echo ""
+            jq -r --arg n "$next" '.steps[] | "- " + (if .package == $n then "**next** " else "" end) + "`\(.package)`: \(.state)" + (if (.reasons|length) > 0 then " (" + (.reasons|join("; ")) + ")" else "" end)' "$RUNNER_TEMP/plan.json"
+            echo ""
+            if [ -z "$next" ]; then echo "Every step is released. The train is complete."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.package != ''
     runs-on: ubuntu-latest
     environment: release-${{ inputs.env }}
     permissions:
@@ -70,8 +124,9 @@ jobs:
       toolchain: ${{ steps.sui.outputs.toolchain }}
     env:
       MOVE_ENV: ${{ inputs.env }}
-      PACKAGE: ${{ inputs.package }}
+      PACKAGE: ${{ needs.plan.outputs.package }}
       ACTION: ${{ inputs.action }}
+      PYTHONDONTWRITEBYTECODE: 1
       PROPOSAL_ID: ${{ inputs.proposal_id }}
       SIGNER_API_URL: ${{ vars.SIGNER_API_URL }}
     steps:
@@ -190,7 +245,7 @@ jobs:
             echo "Proposal \`$id\`, digest \`$DIGEST\`, commit \`$GITHUB_SHA\`."
             [ -n "$RELEASES_URL" ] && echo "" && echo "Vote at $RELEASES_URL"
             echo ""
-            echo "Once it passes, dispatch this workflow again with action execute and proposal_id $id."
+            echo "Once it passes, dispatch this workflow again with action execute, package $PACKAGE and proposal_id $id."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Execute
@@ -278,3 +333,8 @@ jobs:
             --title "chore(release): record $PACKAGE v$VERSION on $MOVE_ENV" \
             --body "Records the upgrade executed by $RUN_URL from commit $SHA. Touches only deployments/$MOVE_ENV.json and packages/$PACKAGE/Published.toml."
           gh pr merge "$branch" --auto --squash
+          {
+            echo "### Records PR opened for $PACKAGE v$VERSION"
+            echo ""
+            echo "If this release is a step in a train, dispatch propose again with the train's inputs once the PR merges."
+          } >> "$GITHUB_STEP_SUMMARY"
