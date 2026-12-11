@@ -38,6 +38,8 @@ Dispatch with action `governance-propose` and input `governance` set to the chan
 
 The changes it knows are `enable-create-package-info`, which enables armature_mvr's `CreatePackageInfo` on the team with a fixed config (80/80, only `VAULT_BORROW`, only the release UpgradeCaps), and `create-package-info`, which creates the MVR `PackageInfo` for the package named in `package` and sends it to signer-api's MVR writer address. Execute reports the new `PackageInfo`, and signer-api's release targets then need its ID so that later releases record their commit on it.
 
+Versions released before a package had a `PackageInfo` have no git versioning. Dispatching with action `git-versioning-backfill` and the package fixes that: signer-api reads `deployments/<env>.json` on main, checks that its `upgradeCap` is the package's release cap, and records each listed version's `sourceCommit` on the `PackageInfo`. A version already recorded is reported as `exists`, so dispatching it again is harmless.
+
 ## Toolchain
 
 `.sui-version` pins the release toolchain (`testnet-v1.86.0`). It has to match the version signer-api rebuilds with, or the digests won't agree. `pr.yml` still tests with 1.73.1, so the tested build isn't yet the proposed build.
@@ -50,4 +52,4 @@ The changes it knows are `enable-create-package-info`, which enables armature_mv
 
 ## Not Done Yet
 
-The workflow doesn't write MVR git versioning yet, because signer-api has no route for it (ARMATURE-56). signer-api refuses packages with local dependencies until its own copy of the train check exists, so for now only `armature_token` can be released end to end. CODEOWNERS on `packages/**`, `.github/workflows/**`, and `.sui-version` still needs owners chosen.
+signer-api refuses packages with local dependencies until its own copy of the train check exists, so for now only `armature_token` can be released end to end. CODEOWNERS on `packages/**`, `.github/workflows/**`, and `.sui-version` still needs owners chosen.
