@@ -1,0 +1,21 @@
+{
+  "chainId": "4c78adac",
+  "network": "testnet",
+  "world": "stillness (cycle-7)",
+  "packages": {
+    "armature_token": {
+      "originalId": "0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063",
+      "publishedAt": "0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063",
+      "upgradeCap": "0x661ebaa969d50ed4faa5c4ba7c8adfe2ca48581c082c8574997429132b3f8369",
+      "version": 1,
+      "toolchain": "1.81.0",
+      "sourceCommit": "baeaaa32a47dd4fbd7ad82ff3929dfa5609e8ee5",
+      "sourceHash": "2ed386125a7c4bb9ed01542afab3d14848c332b4187eaaf43e60ea5b2c0ce6a8",
+      "sourceVerified": "git",
+      "custody": {
+        "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
+        "vault": "0x0900fd4f03c728196db14541debd82459be850204687a9d409bec7269b005e56"
+      }
+    }
+  }
+}

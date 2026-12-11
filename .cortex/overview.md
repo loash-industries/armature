@@ -85,3 +85,7 @@ The framework supports OU-lifecycle proposal types executed by handlers in `life
 - **2026-09-24 — event-only audit for single-PTB executions (ARMATURE-11)**: atomic, bypass and controller executions emit events instead of creating a shared `Proposal<P>`; `ProposalCreated` gains `metadata_ipfs`. See `changelog.md`.
 - **2026-09-24 — read-only OU on the atomic and bypass paths (ARMATURE-10)**: `&OU` variants of `submit_vote_execute`, `ticket_from_vote` and `ticket_from_cap` for types with cooldown 0; no OU write or write lock on the trading path. See `changelog.md`.
 - **2026-09-24 — type-keyed proposal registry (ARMATURE-9)**: replaced the string-keyed proposal-type maps on `ou::OU` with one dynamic-field slot per enabled type, keyed by the payload's canonical `TypeName`. Removes the per-transaction rewrite of a root that grew with every enabled type, and removes the caller-supplied `type_key` from submission and execution calls. See `changelog.md`.
+
+## Release Process
+
+Packages whose UpgradeCap the release team holds are released through `.github/workflows/release.yml` (dry-run, propose, execute), which calls signer-api `/v1/armature/releases/*` with per-call GitHub OIDC tokens in GitHub Environment `release-<env>`. `scripts/release_gate.py` enforces the ADR 0001 source-equals-chain gate against `sourceHash` in `deployments/<env>.json` and writes the records after execution, which a records PR from the release GitHub App lands. See `docs/releases.md` and `docs/adr/0001-release-trains.md`.

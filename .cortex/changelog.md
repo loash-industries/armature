@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — add dispatch-driven release workflow with source-equals-chain gate (ARMATURE-55)
+
+Added `release.yml`, a manually dispatched workflow (dry-run, propose, execute) that calls signer-api `/v1/armature/releases/*` with a fresh GitHub OIDC token per call (audience `signer-api-release`), run in GitHub Environment `release-<env>`. The new `scripts/release_gate.py` implements the ADR 0001 source-equals-chain gate (dependency graph and source hash of `sources/` plus `Move.toml`) and, after an execution, writes the new version into `deployments/<env>.json` and the package's `Published.toml`. A records job opens that change as an auto-merge PR through the release GitHub App. Also pinned the release toolchain in `.sui-version` (testnet-v1.86.0), added `sourceHash`/`sourceVerified` to `deployments/ptu.json` (framework and proposals byte-identical to chain), created `deployments/testnet_stillness.json` for ARMNT, and documented the process in `docs/releases.md`.
+
 ## 2026-12-11 — add ADR 0001: release trains (ARMATURE-60)
 
 - Added `docs/adr/0001-release-trains.md`, deciding how upgrades of interdependent packages (staking → framework → proposals/world_bridge/trading/vault) are ordered under release-team custody: one proposal per package in dependency order, with a source-equals-chain gate (hash of each package's `sources/` tree and `Move.toml` versus the last release record). Routine upgrades don't force a train; floor-raising releases run as their own security train.
