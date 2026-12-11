@@ -10,7 +10,7 @@ Start with `dry-run`. It runs the gate, builds the package, and asks signer-api 
 
 Then run `propose`. signer-api submits the proposal and votes yes, and the run summary shows the proposal ID and where to vote. The human member votes on the armature-app-api releases page. The proposal expires after seven days.
 
-Once it has passed, dispatch again with `execute` and the proposal ID. signer-api executes the upgrade with the bytes it built at proposal time. The `records` job then opens a records PR, which touches only `deployments/<env>.json` and the package's `Published.toml`, and sets it to auto-merge. Merge it before releasing anything that depends on this package.
+Once it has passed, dispatch again with `execute` and the proposal ID. signer-api executes the upgrade with the bytes it built at proposal time. The `records` job then opens a records PR, which touches only `deployments/<env>.json` and the package's `Published.toml`. It needs one approval, like any PR to main, and then a merge (auto-merge stays off because triex-root-infra manages the repo settings). Merge it before releasing anything that depends on this package.
 
 ## Trains
 
@@ -36,8 +36,8 @@ The workflow also runs the version-gate scripts, prettier-move, and the package'
 
 ## Setup Each Environment Needs
 
-- A GitHub Environment `release-<env>`, limited to the main branch, with the variable `SIGNER_API_URL` and optionally `ARMATURE_RELEASES_URL` for the vote link.
-- The release GitHub App, installed on this repository with contents and pull-requests write. Its ID goes in the variable `RELEASE_APP_ID` and its key in the secret `RELEASE_APP_PRIVATE_KEY`. Auto-merge must be allowed, and branch rules must let the app's records PRs merge.
+- A GitHub Environment `release-<env>`, limited to the main branch, with the variable `SIGNER_API_URL` and optionally `ARMATURE_RELEASES_URL` for the vote link. Environments are declared in triex-root-infra `github_environments.tf`; `release-testnet_stillness` and `release-ptu` exist.
+- The release GitHub App `armature-release` (ID 6161861), installed on this repository only with contents and pull-requests write. Its ID is in each environment's variable `RELEASE_APP_ID` and its key in the environment secret `RELEASE_APP_PRIVATE_KEY`. The App is not a bypass actor, so a person approves each records PR.
 - signer-api configured to accept that environment name, with the package and its cap in its allowlist.
 
 ## Not Done Yet

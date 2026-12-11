@@ -269,7 +269,8 @@ jobs:
           echo "$res" | jq -r '"Version \(.version) at `\(.packageId // .publishedAt)`, tx `\(.txDigest)`."' >> "$GITHUB_STEP_SUMMARY"
 
   # Records PR: Published.toml and deployments/<env>.json only, opened by the
-  # release GitHub App and set to auto-merge, so a train can continue.
+  # release GitHub App (so pr.yml runs on it). A person approves and merges it;
+  # the next train step waits for that.
   records:
     needs: release
     if: inputs.action == 'execute'
@@ -332,9 +333,8 @@ jobs:
           gh pr create --base main --head "$branch" \
             --title "chore(release): record $PACKAGE v$VERSION on $MOVE_ENV" \
             --body "Records the upgrade executed by $RUN_URL from commit $SHA. Touches only deployments/$MOVE_ENV.json and packages/$PACKAGE/Published.toml."
-          gh pr merge "$branch" --auto --squash
           {
             echo "### Records PR opened for $PACKAGE v$VERSION"
             echo ""
-            echo "If this release is a step in a train, dispatch propose again with the train's inputs once the PR merges."
+            echo "Approve and merge the PR. If this release is a step in a train, dispatch propose again with the train's inputs once it has merged."
           } >> "$GITHUB_STEP_SUMMARY"
