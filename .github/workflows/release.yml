@@ -17,6 +17,10 @@
 #             signer-api builds the payload itself, submits it and votes yes;
 #             after the human vote it executes it. package matters only for
 #             create-package-info. See docs/releases.md.
+#   git-versioning-backfill
+#             signer-api records each version's source commit (from
+#             deployments/<env>.json on main) on the package's MVR
+#             PackageInfo, for versions released before it existed.
 #
 # Trust: signer-api accepts only a GitHub OIDC token minted by this file on
 # refs/heads/main, in the GitHub Environment release-<env>, and builds the
@@ -42,7 +46,7 @@ on:
           - armature_mvr
       action:
         type: choice
-        options: [dry-run, propose, execute, governance-propose, governance-execute]
+        options: [dry-run, propose, execute, governance-propose, governance-execute, git-versioning-backfill]
         default: dry-run
       governance:
         description: Governance change (governance-propose only)
@@ -119,7 +123,7 @@ jobs:
 
   release:
     needs: plan
-    if: needs.plan.outputs.package != '' && !startsWith(inputs.action, 'governance-')
+    if: needs.plan.outputs.package != '' && !startsWith(inputs.action, 'governance-') && inputs.action != 'git-versioning-backfill'
     runs-on: ubuntu-latest
     environment: release-${{ inputs.env }}
     permissions:
@@ -281,8 +285,9 @@ jobs:
   # Release team governance (ARMATURE-56). The team's own governance needs the
   # seat's vote, so signer-api proposes and executes a few fixed changes. It
   # builds every payload from its own configuration; this job only names one.
+  # It also runs git-versioning-backfill, which needs the same token.
   governance:
-    if: github.ref == 'refs/heads/main' && startsWith(inputs.action, 'governance-')
+    if: github.ref == 'refs/heads/main' && (startsWith(inputs.action, 'governance-') || inputs.action == 'git-versioning-backfill')
     runs-on: ubuntu-latest
     environment: release-${{ inputs.env }}
     permissions:
@@ -340,6 +345,19 @@ jobs:
               echo ""
               echo "Once it passes, dispatch again with action governance-execute and proposal_id $id."
             } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$ACTION" = git-versioning-backfill ]; then
+            call /v1/armature/releases/git-versioning/backfill \
+              "$(jq -nc --arg env "$MOVE_ENV" --arg package "$PACKAGE" '{env:$env, package:$package}')"
+            {
+              echo "### MVR git versioning backfill: $PACKAGE on $MOVE_ENV"
+              echo ""
+              echo "PackageInfo \`$(echo "$RES" | jq -r .packageInfoId)\`."
+              echo ""
+              echo "$RES" | jq -r '.results[] | "- v\(.version) `\(.sha[0:7])`: \(.status)" + (if .txDigest then ", tx `\(.txDigest)`" else "" end) + (if .error then ", \(.error)" else "" end)'
+            } >> "$GITHUB_STEP_SUMMARY"
+            if echo "$RES" | jq -e '[.results[] | select(.status == "failed" or .status == "skipped")] | length > 0' >/dev/null; then
+              echo "::error::some versions were not recorded"; exit 1
+            fi
           else
             call "/v1/armature/releases/governance/$PROPOSAL_ID/execute" '{}'
             {
