@@ -31,6 +31,8 @@ fun publish_gives_the_publisher_every_cap_and_the_initial_supply() {
     let currency = ts::take_from_address<Currency<ARMNT>>(&s, COIN_REGISTRY);
     assert_eq!(currency.symbol(), b"ARMNT".to_string());
     assert_eq!(currency.name(), b"Armature Network Token".to_string());
+    assert_eq!(currency.symbol(), armnt::symbol().to_string());
+    assert_eq!(currency.name(), armnt::name().to_string());
     assert_eq!(currency.decimals(), armnt::decimals());
     assert_eq!(currency.icon_url(), armnt::icon_url().to_string());
     assert!(!currency.is_regulated());
