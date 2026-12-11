@@ -22,13 +22,13 @@
     },
     "armature_framework": {
       "originalId": "0xf1eeda974fe7391c0dddb7d13c0c8297c5d7b1a698856507026b7e47dffc350d",
-      "publishedAt": "0xb6ff2424dc2df20d7cab73c0f19d06a7956e73638c2344100b7d7c7fa4b693e5",
+      "publishedAt": "0x8eb542e4381841b613f33dc7b7e72460cbbf84155ccdccfd59ad56b560050a2d",
       "upgradeCap": "0x7eb1cba3feb2d2120f82f660e7f51075b077c5723e4e118d697fc49f12eaaee9",
-      "version": 2,
+      "version": 3,
       "toolchain": "1.86.0",
-      "sourceCommit": "1fd5621ddbef962c651d0a7336d0e9f0b9c17b09",
-      "digest": "ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A",
-      "sourceHash": "7f00f192eee87ad27796dcbb02a943146fbd67cc85f911b72e090b9c16077281",
+      "sourceCommit": "69fae115a05d83d5273e29ee4b0a413ad6aaadae",
+      "digest": "FiagXMb3E8Me9JitnCrjDxxm6WPPQZea73E1W993jNY1",
+      "sourceHash": "e7a9d58b25bc7ed2c5177c0cdc6898961873bf68fb43efbf6ccb613a150b029e",
       "sourceVerified": "bytecode",
       "custody": {
         "ou": "0x3858470a0025e0b29d82e8932969ae4de86a9c2668c345044718e07bf0d12f36",
@@ -37,6 +37,10 @@
       "linked": {
         "armature_staking": 1
       },
+      "txDigest": "FiagXMb3E8Me9JitnCrjDxxm6WPPQZea73E1W993jNY1",
+      "upgradeDigest": "77256a80e56c42b0637511163aa4c3e2a985fae849f2c3a1b9e149f23a16153a",
+      "releasedAt": "2026-12-11T23:09:41Z",
+      "proposalId": "0xe278951072f30fe9a291539a3340c1d4b6914c1477f39b422b230b7a11459406",
       "history": [
         {
           "version": 1,
@@ -44,6 +48,16 @@
           "digest": "81qwcs99RDvkdBDRWsGhHzMyznFi2NWzY4yXwUiJDrbt",
           "sourceCommit": "c3334e0267f8c550c365a6f3b3c35091c91bcaca",
           "sourceHash": "c000b340348a06db6de14ae0da32f534bae064993b7ebc1eea10715f31fba267"
+        },
+        {
+          "version": 2,
+          "publishedAt": "0xb6ff2424dc2df20d7cab73c0f19d06a7956e73638c2344100b7d7c7fa4b693e5",
+          "digest": "ZMHB7ScMT3ujGL76DsA9TG18NNoxQWmrAoatSndbD6A",
+          "sourceCommit": "1fd5621ddbef962c651d0a7336d0e9f0b9c17b09",
+          "sourceHash": "7f00f192eee87ad27796dcbb02a943146fbd67cc85f911b72e090b9c16077281",
+          "linked": {
+            "armature_staking": 1
+          }
         }
       ]
     },
