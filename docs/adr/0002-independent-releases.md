@@ -14,9 +14,9 @@ The one rule that stays is the dependency check. A local dependency compiles fro
 
 ### The Loop Runs Itself Between the Human Steps
 
-A person merges the code, and a person votes. Everything in between is automatic, and none of it polls.
+A person merges the code, a person approves the proposals that merge would make, and a person votes. Everything in between is automatic, and none of it polls.
 
-- A merge to main that changes a recorded package's `sources/` or `Move.toml` runs `release-on-merge.yml`, which dispatches `propose` for that package in every env that records it. A package whose dependency changed in the same merge waits. The dependency's records merge dispatches it, since it still has changes of its own.
+- A merge to main that changes a recorded package's `sources/` or `Move.toml` runs `release-on-merge.yml`, which lists what it would propose and, once a reviewer approves the run (the `release-approval` environment), dispatches `propose` for that package in every env that records it. A package whose dependency changed in the same merge waits. The dependency's records merge dispatches it, since it still has changes of its own.
 - The board member votes on armature-app-api's releases page. signer-api votes yes when it proposes, so the human vote is always the one that passes the proposal. The releases page reads that vote's transaction, and when its effects carry `ProposalPassed` for a release proposal, armature-app-api dispatches `execute`.
 - The execute run opens the records PR and merges it with the release GitHub App once `pr.yml` passes. The App may bypass the review rule on armature's main for this.
 
