@@ -1,0 +1,462 @@
+# Release one Move package through the release team (ROAD-84, ARMATURE-55).
+#
+# One run per env and package; every package is released on its own (ADR
+# 0002). Nobody has to dispatch the usual loop by hand:
+#
+#   propose   dispatched by release-on-merge.yml when a merge to main changes a
+#             recorded package
+#   execute   dispatched by armature-app-api's releases page when the vote that
+#             passes the proposal lands
+#   records   the execute run opens the records PR and merges it once its
+#             checks pass
+#
+# Dispatching by hand still works for every action. See docs/releases.md.
+#
+#   dry-run   gate, build, and ask signer-api to rebuild and compare digests
+#   propose   the same, then signer-api submits a ProposeUpgrade and votes yes
+#   execute   after the human vote: signer-api executes the upgrade, then a
+#             records PR updates Published.toml and deployments/<env>.json
+#   governance-propose / governance-execute
+#             a fixed release team governance change (input governance):
+#             signer-api builds the payload itself, submits it and votes yes;
+#             after the human vote it executes it. package matters only for
+#             create-package-info and adopt-upgrade-cap. An adopt-upgrade-cap
+#             proposal is executed by a release team member who owns the cap,
+#             not here, since the handler takes the cap by value. See
+#             docs/releases.md.
+#   git-versioning-backfill
+#             signer-api records each version's source commit (from
+#             deployments/<env>.json on main) on the package's MVR
+#             PackageInfo, for versions released before it existed.
+#
+# Trust: signer-api accepts only a GitHub OIDC token minted by this file on
+# refs/heads/main, by a workflow_dispatch event, in the GitHub Environment
+# release-<env>, and builds the commit in the token's sha claim itself. CI's
+# digest is only a cross-check. The automatic triggers therefore dispatch this
+# workflow rather than call it.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Move environment
+        type: choice
+        options: [testnet_stillness, ptu]
+      package:
+        description: Package directory under packages/ (execute reads it from the proposal)
+        type: choice
+        options:
+          - armature_token
+          - armature_staking
+          - armature_framework
+          - armature_proposals
+          - armature_world_bridge
+          - armature_mvr
+      action:
+        type: choice
+        options: [dry-run, propose, execute, governance-propose, governance-execute, git-versioning-backfill]
+        default: dry-run
+      governance:
+        description: Governance change (governance-propose only)
+        type: choice
+        options: [none, enable-create-package-info, create-package-info, adopt-upgrade-cap]
+        default: none
+      proposal_id:
+        description: Proposal to execute (execute only)
+        type: string
+        default: ""
+      allow_unchanged:
+        description: Release a package whose source is unchanged since its last release (relink it)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Per package (per proposal for execute, whose package input isn't used): a
+# merge that changes several packages dispatches them all at once, and a
+# shared group would keep only the newest pending run.
+concurrency:
+  group: release-${{ inputs.env }}-${{ inputs.action == 'execute' && inputs.proposal_id || inputs.package }}
+  cancel-in-progress: false
+
+env:
+  OIDC_AUDIENCE: signer-api-release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && !startsWith(inputs.action, 'governance-') && inputs.action != 'git-versioning-backfill'
+    runs-on: ubuntu-latest
+    environment: release-${{ inputs.env }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      package: ${{ steps.package.outputs.package }}
+      digest: ${{ steps.execute.outputs.digest || steps.build.outputs.digest }}
+      published_at: ${{ steps.execute.outputs.published_at }}
+      version: ${{ steps.execute.outputs.version }}
+      tx_digest: ${{ steps.execute.outputs.tx_digest }}
+      sha: ${{ steps.execute.outputs.sha }}
+      toolchain: ${{ steps.sui.outputs.toolchain }}
+    env:
+      MOVE_ENV: ${{ inputs.env }}
+      INPUT_PACKAGE: ${{ inputs.package }}
+      ACTION: ${{ inputs.action }}
+      PYTHONDONTWRITEBYTECODE: 1
+      PROPOSAL_ID: ${{ inputs.proposal_id }}
+      SIGNER_API_URL: ${{ vars.SIGNER_API_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check inputs
+        run: |
+          if [ -z "$SIGNER_API_URL" ]; then
+            echo "::error::vars.SIGNER_API_URL is not set on environment release-$MOVE_ENV"; exit 1
+          fi
+          if [ "$ACTION" = execute ] && ! [[ "$PROPOSAL_ID" =~ ^0x[0-9a-fA-F]{1,64}$ ]]; then
+            echo "::error::execute needs proposal_id"; exit 1
+          fi
+
+      # execute releases whatever the proposal names, so its dispatch only has
+      # to carry env and proposal_id. The proposal's metadata names the Move
+      # package; the records key by directory.
+      - name: Package
+        id: package
+        run: |
+          if [ "$ACTION" != execute ]; then
+            echo "PACKAGE=$INPUT_PACKAGE" >> "$GITHUB_ENV"
+            echo "package=$INPUT_PACKAGE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          status=$(curl -fsS "$SIGNER_API_URL/v1/armature/releases/$PROPOSAL_ID")
+          echo "$status" | jq .
+          penv=$(echo "$status" | jq -r .env)
+          name=$(echo "$status" | jq -r '.release.packageName // empty')
+          if [ "$penv" != "$MOVE_ENV" ]; then
+            echo "::error::proposal $PROPOSAL_ID is a $penv release; dispatch with env $penv"; exit 1
+          fi
+          dir=$(python3 scripts/release_gate.py package-dir "$name")
+          echo "PACKAGE=$dir" >> "$GITHUB_ENV"
+          echo "package=$dir" >> "$GITHUB_OUTPUT"
+
+      # The release toolchain is pinned in .sui-version and must match the
+      # version signer-api rebuilds with, or the digests won't agree.
+      - name: Install Sui CLI
+        id: sui
+        run: |
+          SUI_VERSION=$(tr -d '[:space:]' < .sui-version)
+          mkdir -p "$RUNNER_TEMP/sui-bin"
+          curl -fsSL "https://github.com/MystenLabs/sui/releases/download/${SUI_VERSION}/sui-${SUI_VERSION}-ubuntu-x86_64.tgz" \
+            | tar -xz -C "$RUNNER_TEMP/sui-bin" ./sui
+          echo "$RUNNER_TEMP/sui-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/sui-bin/sui" --version
+          echo "toolchain=${SUI_VERSION#testnet-v}" >> "$GITHUB_OUTPUT"
+
+      - name: Gate (released dependencies, ADR 0002)
+        if: inputs.action != 'execute'
+        run: |
+          python3 scripts/release_gate.py check --env "$MOVE_ENV" --package "$PACKAGE" \
+            ${{ inputs.allow_unchanged && '--allow-unchanged' || '' }}
+
+      - name: Gate (version floors and request consumers)
+        if: inputs.action != 'execute'
+        run: |
+          python3 scripts/check_version_gates.py
+          python3 scripts/check_request_gates.py
+
+      - name: Setup Node.js (for prettier-move)
+        if: inputs.action != 'execute'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Gate (formatting)
+        if: inputs.action != 'execute'
+        run: |
+          npm i @mysten/prettier-plugin-move
+          npx prettier-move -c "packages/$PACKAGE/**/*.move"
+
+      - name: Gate (tests)
+        if: inputs.action != 'execute'
+        env:
+          SUI_SKIP_SHARED_OBJECTS_VERSION_CHECK: 1
+        run: sui move test --path "packages/$PACKAGE" --build-env "$MOVE_ENV" -i 1000000000
+
+      - name: Build
+        id: build
+        if: inputs.action != 'execute'
+        run: |
+          sui move build --path "packages/$PACKAGE" --build-env "$MOVE_ENV" \
+            --dump-bytecode-as-base64 > "$RUNNER_TEMP/build.out"
+          python3 - "$RUNNER_TEMP/build.out" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, sys
+          s = open(sys.argv[1]).read()
+          d = json.loads(s[s.index('{"modules"'):])
+          print("digest=" + bytes(d["digest"]).hex())
+          PY
+          grep '^digest=' "$GITHUB_OUTPUT" | tail -1
+
+      # Every signer-api call mints a fresh token: each one is accepted once.
+      - name: signer-api helper
+        run: |
+          cat > "$RUNNER_TEMP/signer.sh" <<'SH'
+          #!/usr/bin/env bash
+          # usage: signer.sh METHOD PATH [JSON_BODY]
+          set -euo pipefail
+          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
+          args=(-sS -X "$1" -H "Authorization: Bearer $token" -w '\n%{http_code}')
+          [ $# -ge 3 ] && args+=(-H 'content-type: application/json' --data "$3")
+          out=$(curl "${args[@]}" "$SIGNER_API_URL$2")
+          code=${out##*$'\n'}
+          body=${out%$'\n'*}
+          echo "$body"
+          if [ "$code" -ge 300 ]; then echo "::error::signer-api $1 $2 returned $code: $body" >&2; exit 1; fi
+          SH
+          chmod +x "$RUNNER_TEMP/signer.sh"
+
+      - name: Identity check
+        run: |
+          "$RUNNER_TEMP/signer.sh" GET /v1/release/identity | jq .
+
+      - name: Dry run (signer-api rebuilds and compares)
+        if: inputs.action == 'dry-run'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          body=$(jq -nc --arg env "$MOVE_ENV" --arg package "$PACKAGE" --arg d "$DIGEST" \
+            '{env:$env, package:$package, ciDigest:$d}')
+          "$RUNNER_TEMP/signer.sh" POST /v1/armature/releases/build "$body" | tee "$RUNNER_TEMP/build.json" | jq .
+          echo "### Dry run: $PACKAGE on $MOVE_ENV" >> "$GITHUB_STEP_SUMMARY"
+          echo "signer-api and CI agree on digest \`$DIGEST\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Propose
+        if: inputs.action == 'propose'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          RELEASES_URL: ${{ vars.ARMATURE_RELEASES_URL }}
+        run: |
+          body=$(jq -nc --arg env "$MOVE_ENV" --arg package "$PACKAGE" --arg d "$DIGEST" \
+            '{env:$env, package:$package, ciDigest:$d}')
+          res=$("$RUNNER_TEMP/signer.sh" POST /v1/armature/releases/propose "$body")
+          echo "$res" | jq .
+          id=$(echo "$res" | jq -r .proposalId)
+          {
+            echo "### Proposed: $PACKAGE on $MOVE_ENV"
+            echo ""
+            echo "Proposal \`$id\`, digest \`$DIGEST\`, commit \`$GITHUB_SHA\`."
+            [ -n "$RELEASES_URL" ] && echo "" && echo "Vote at $RELEASES_URL"
+            echo ""
+            echo "The vote that passes it dispatches execute from the releases page. To execute by hand, dispatch this workflow with action execute, package $PACKAGE and proposal_id $id."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Execute
+        id: execute
+        if: inputs.action == 'execute'
+        run: |
+          status=$("$RUNNER_TEMP/signer.sh" GET "/v1/armature/releases/$PROPOSAL_ID")
+          echo "$status" | jq .
+          res=$("$RUNNER_TEMP/signer.sh" POST "/v1/armature/releases/$PROPOSAL_ID/execute" '{}')
+          echo "$res" | jq .
+          # The records describe the commit signer-api built and the vote
+          # approved, not whatever main is now.
+          sha=$(echo "$status" | jq -r '.sha // empty')
+          {
+            echo "published_at=$(echo "$res" | jq -r '.packageId // .publishedAt')"
+            echo "version=$(echo "$res" | jq -r .version)"
+            echo "tx_digest=$(echo "$res" | jq -r .txDigest)"
+            echo "sha=${sha:-$GITHUB_SHA}"
+            echo "digest=$(echo "$status" | jq -r .payload.digest)"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Executed: $PACKAGE on $MOVE_ENV" >> "$GITHUB_STEP_SUMMARY"
+          echo "$res" | jq -r '"Version \(.version) at `\(.packageId // .publishedAt)`, tx `\(.txDigest)`."' >> "$GITHUB_STEP_SUMMARY"
+
+  # Release team governance (ARMATURE-56). The team's own governance needs the
+  # seat's vote, so signer-api proposes and executes a few fixed changes. It
+  # builds every payload from its own configuration; this job only names one.
+  # It also runs git-versioning-backfill, which needs the same token.
+  governance:
+    if: github.ref == 'refs/heads/main' && (startsWith(inputs.action, 'governance-') || inputs.action == 'git-versioning-backfill')
+    runs-on: ubuntu-latest
+    environment: release-${{ inputs.env }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MOVE_ENV: ${{ inputs.env }}
+      PACKAGE: ${{ inputs.package }}
+      ACTION: ${{ inputs.action }}
+      KIND: ${{ inputs.governance }}
+      PROPOSAL_ID: ${{ inputs.proposal_id }}
+      SIGNER_API_URL: ${{ vars.SIGNER_API_URL }}
+      RELEASES_URL: ${{ vars.ARMATURE_RELEASES_URL }}
+    steps:
+      - name: Check inputs
+        run: |
+          if [ -z "$SIGNER_API_URL" ]; then
+            echo "::error::vars.SIGNER_API_URL is not set on environment release-$MOVE_ENV"; exit 1
+          fi
+          if [ "$ACTION" = governance-propose ] && [ "$KIND" = none ]; then
+            echo "::error::governance-propose needs input governance"; exit 1
+          fi
+          if [ "$ACTION" = governance-execute ] && ! [[ "$PROPOSAL_ID" =~ ^0x[0-9a-fA-F]{1,64}$ ]]; then
+            echo "::error::governance-execute needs proposal_id"; exit 1
+          fi
+
+      # Every signer-api call mints a fresh token: each one is accepted once.
+      - name: Call signer-api
+        run: |
+          call() {
+            token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
+            out=$(curl -sS -X POST -H "Authorization: Bearer $token" -H 'content-type: application/json' \
+              --data "$2" -w '\n%{http_code}' "$SIGNER_API_URL$1")
+            code=${out##*$'\n'}
+            body=${out%$'\n'*}
+            echo "$body" | jq . || echo "$body"
+            if [ "$code" -ge 300 ]; then echo "::error::signer-api POST $1 returned $code: $body"; exit 1; fi
+            RES="$body"
+          }
+          if [ "$ACTION" = governance-propose ]; then
+            call /v1/armature/releases/governance/propose \
+              "$(jq -nc --arg env "$MOVE_ENV" --arg kind "$KIND" --arg package "$PACKAGE" \
+                '{env:$env, kind:$kind, package:$package}')"
+            id=$(echo "$RES" | jq -r .proposalId)
+            {
+              echo "### Governance proposed: $KIND on $MOVE_ENV"
+              echo ""
+              echo "Proposal \`$id\`. signer-api voted yes: $(echo "$RES" | jq -r .voted)."
+              echo ""
+              echo '```json'
+              echo "$RES" | jq .payload
+              echo '```'
+              [ -n "$RELEASES_URL" ] && echo "" && echo "Vote at $RELEASES_URL"
+              echo ""
+              if [ "$KIND" = adopt-upgrade-cap ]; then
+                echo "Once it passes, a release team member who owns the cap (the publisher transfers it to one first) executes it with board_voting::ticket_from_vote and upgrade_ops::execute_adopt_upgrade_cap (docs/release-onboarding.md, Step 3)."
+              else
+                echo "Once it passes, dispatch again with action governance-execute and proposal_id $id."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$ACTION" = git-versioning-backfill ]; then
+            call /v1/armature/releases/git-versioning/backfill \
+              "$(jq -nc --arg env "$MOVE_ENV" --arg package "$PACKAGE" '{env:$env, package:$package}')"
+            {
+              echo "### MVR git versioning backfill: $PACKAGE on $MOVE_ENV"
+              echo ""
+              echo "PackageInfo \`$(echo "$RES" | jq -r .packageInfoId)\`."
+              echo ""
+              echo "$RES" | jq -r '.results[] | "- v\(.version) `\(.sha[0:7])`: \(.status)" + (if .txDigest then ", tx `\(.txDigest)`" else "" end) + (if .error then ", \(.error)" else "" end)'
+            } >> "$GITHUB_STEP_SUMMARY"
+            if echo "$RES" | jq -e '[.results[] | select(.status == "failed" or .status == "skipped")] | length > 0' >/dev/null; then
+              echo "::error::some versions were not recorded"; exit 1
+            fi
+          else
+            call "/v1/armature/releases/governance/$PROPOSAL_ID/execute" '{}'
+            {
+              echo "### Governance executed on $MOVE_ENV"
+              echo ""
+              echo "$RES" | jq -r '"\(.kind), tx `\(.txDigest)`" + (if .packageInfoId then ", PackageInfo `\(.packageInfoId)`" else "" end) + "."'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Records PR: Published.toml and deployments/<env>.json only, opened by the
+  # release GitHub App (so pr.yml runs on it) and merged by it once pr.yml
+  # passes. Every value in it comes from the executed upgrade. The App bypasses
+  # the review rule on armature's main (triex-root-infra github_rulesets.tf); if
+  # it can't merge, the PR stays open for a person.
+  records:
+    needs: release
+    if: inputs.action == 'execute'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release-${{ inputs.env }}
+    permissions:
+      contents: read
+    env:
+      MOVE_ENV: ${{ inputs.env }}
+      PACKAGE: ${{ needs.release.outputs.package }}
+    steps:
+      - name: Release app token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+
+      - name: Write records
+        env:
+          PUBLISHED_AT: ${{ needs.release.outputs.published_at }}
+          VERSION: ${{ needs.release.outputs.version }}
+          TX_DIGEST: ${{ needs.release.outputs.tx_digest }}
+          DIGEST: ${{ needs.release.outputs.digest }}
+          SHA: ${{ needs.release.outputs.sha }}
+          TOOLCHAIN: ${{ needs.release.outputs.toolchain }}
+          PROPOSAL_ID: ${{ inputs.proposal_id }}
+        run: |
+          python3 scripts/release_gate.py record --env "$MOVE_ENV" --package "$PACKAGE" \
+            --published-at "$PUBLISHED_AT" --version "$VERSION" --tx-digest "$TX_DIGEST" \
+            --upgrade-digest "$DIGEST" --commit "$SHA" --toolchain "$TOOLCHAIN" \
+            --proposal-id "$PROPOSAL_ID"
+          changed=$(git status --porcelain | awk '{print $2}')
+          for f in $changed; do
+            case "$f" in
+              "deployments/$MOVE_ENV.json"|"packages/$PACKAGE/Published.toml") ;;
+              *) echo "::error::records step changed $f"; exit 1 ;;
+            esac
+          done
+
+      - name: Open records PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+          SHA: ${{ needs.release.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          branch="release/$MOVE_ENV/$PACKAGE-v$VERSION"
+          git config user.name "armature-release[bot]"
+          git config user.email "armature-release[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add "deployments/$MOVE_ENV.json" "packages/$PACKAGE/Published.toml"
+          git commit -m "chore(release): record $PACKAGE v$VERSION on $MOVE_ENV"
+          git push origin "$branch"
+          url=$(gh pr create --base main --head "$branch" \
+            --title "chore(release): record $PACKAGE v$VERSION on $MOVE_ENV" \
+            --body "Records the upgrade executed by $RUN_URL from commit $SHA. Touches only deployments/$MOVE_ENV.json and packages/$PACKAGE/Published.toml. Merged automatically once its checks pass.")
+          {
+            echo "url=$url"
+            echo "head=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Records PR opened for $PACKAGE v$VERSION: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      # Merges exactly the commit this job pushed (--match-head-commit), so a
+      # push to the branch in the meantime stops the merge.
+      - name: Merge records PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          URL: ${{ steps.pr.outputs.url }}
+          HEAD: ${{ steps.pr.outputs.head }}
+        run: |
+          for _ in $(seq 1 30); do
+            n=$(gh pr checks "$URL" --json name --jq length 2>/dev/null || echo 0)
+            [ "$n" -gt 0 ] && break
+            sleep 10
+          done
+          gh pr checks "$URL" --watch --fail-fast --interval 30
+          if gh pr merge "$URL" --squash --delete-branch --match-head-commit "$HEAD"; then
+            echo "Merged." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::could not merge $URL; approve and merge it by hand"
+            echo "Could not merge automatically: approve and merge it by hand." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

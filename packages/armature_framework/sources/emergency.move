@@ -212,7 +212,9 @@ public fun unfreeze_type<P>(self: &mut EmergencyFreeze, cap: &FreezeAdminCap) {
 }
 
 /// Unfreeze a type via governance (UnfreezeProposalType execution).
-/// Only callable within the framework package.
+/// Test-only: production code doesn't call it, and the package is at Sui's
+/// size limit.
+#[test_only]
 public(package) fun governance_unfreeze(self: &mut EmergencyFreeze, name: TypeName) {
     self.check_version_mut();
     self.remove_frozen(name);

@@ -4,9 +4,11 @@ module armature::treasury_vault_tests;
 use armature::governance;
 use armature::ou;
 use armature::proposal;
-use armature::treasury_vault::{Self, TreasuryVault};
+use armature::treasury_vault::{Self, CoinClaimed, CoinDeposited, TreasuryVault};
 use std::string;
+use sui::balance;
 use sui::coin;
+use sui::event;
 use sui::sui::SUI;
 use sui::test_scenario;
 
@@ -497,4 +499,87 @@ fun test_destroy_empty_aborts_on_non_empty_vault() {
         treasury_vault::destroy_empty(vault);
     };
     scenario.end();
+}
+
+/// Helper: the vault's address, where misdirected coins and funds land.
+fun vault_address(scenario: &mut test_scenario::Scenario): address {
+    scenario.next_tx(CREATOR);
+    let vault = scenario.take_shared<TreasuryVault>();
+    let addr = object::id(&vault).to_address();
+    test_scenario::return_shared(vault);
+    addr
+}
+
+#[test]
+/// claim_funds recovers funds sent to the vault address as an address balance,
+/// in parts, from anyone; each claim emits CoinClaimed then CoinDeposited.
+fun test_claim_funds_recovers_address_balance() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_test_ou(&mut scenario);
+    let addr = vault_address(&mut scenario);
+    balance::create_for_testing<SUI>(1_000).send_funds(addr);
+
+    scenario.next_tx(NON_MEMBER);
+    {
+        let mut vault = scenario.take_shared<TreasuryVault>();
+        assert!(vault.balance<SUI>() == 0); // Not in the vault yet
+        vault.claim_funds<SUI>(400, scenario.ctx());
+        assert!(vault.balance<SUI>() == 400);
+        assert!(event::events_by_type<CoinClaimed>().length() == 1);
+        assert!(event::events_by_type<CoinDeposited>().length() == 1);
+        test_scenario::return_shared(vault);
+    };
+
+    scenario.next_tx(NON_MEMBER);
+    {
+        assert!(test_scenario::settled_balance<SUI>(addr) == 600);
+        let mut vault = scenario.take_shared<TreasuryVault>();
+        vault.claim_funds<SUI>(600, scenario.ctx());
+        assert!(vault.balance<SUI>() == 1_000);
+        test_scenario::return_shared(vault);
+    };
+
+    scenario.next_tx(NON_MEMBER);
+    assert!(test_scenario::settled_balance<SUI>(addr) == 0);
+    scenario.end();
+}
+
+#[test]
+/// Funds sent to the vault address earlier in the same transaction can be
+/// claimed, alongside settled ones, and per coin type.
+fun test_claim_funds_same_transaction_and_types() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_test_ou(&mut scenario);
+    let addr = vault_address(&mut scenario);
+    balance::create_for_testing<SUI>(1_000).send_funds(addr);
+
+    scenario.next_tx(CREATOR);
+    {
+        balance::create_for_testing<SUI>(500).send_funds(addr);
+        balance::create_for_testing<USDC>(7).send_funds(addr);
+        let mut vault = scenario.take_shared<TreasuryVault>();
+        vault.claim_funds<SUI>(1_500, scenario.ctx());
+        vault.claim_funds<USDC>(7, scenario.ctx());
+        assert!(vault.balance<SUI>() == 1_500);
+        assert!(vault.balance<USDC>() == 7);
+        assert!(vault.coin_types().length() == 2);
+        test_scenario::return_shared(vault);
+    };
+
+    scenario.end();
+}
+
+#[test, expected_failure(abort_code = 5, location = sui::funds_accumulator)]
+/// Claiming more than the vault address holds aborts
+/// (`funds_accumulator::EObjectFundsInsufficient`).
+fun test_claim_funds_more_than_sent_aborts() {
+    let mut scenario = test_scenario::begin(CREATOR);
+    create_test_ou(&mut scenario);
+    let addr = vault_address(&mut scenario);
+    balance::create_for_testing<SUI>(1_000).send_funds(addr);
+
+    scenario.next_tx(CREATOR);
+    let mut vault = scenario.take_shared<TreasuryVault>();
+    vault.claim_funds<SUI>(1_001, scenario.ctx());
+    abort
 }

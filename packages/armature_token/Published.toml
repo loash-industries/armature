@@ -4,9 +4,9 @@
 
 [published.testnet_stillness]
 chain-id = "4c78adac"
-published-at = "0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063"
+published-at = "0xdebdfa3d427c20c3c71f3ed406e53688493ad2b3b9ffa1ecee0953a5a02145f3"
 original-id = "0x3855b1c6ec09d6f6f358154946b29eb19e1da99ab731e3aeda0568c5dfd92063"
-version = 1
-toolchain-version = "1.81.0"
+version = 2
+toolchain-version = "1.86.0"
 build-config = { flavor = "sui", edition = "2024" }
 upgrade-capability = "0x661ebaa969d50ed4faa5c4ba7c8adfe2ca48581c082c8574997429132b3f8369"

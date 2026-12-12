@@ -6,11 +6,11 @@
 /// publisher two caps:
 ///
 /// - `TreasuryCap<ARMNT>`: mints and burns, with no supply limit. The
-///   supply is never fixed or made burn-only, so whoever holds this cap can
-///   keep minting and burning. An OU takes it over with an `AdoptCurrency`
-///   proposal and then mints and burns by vote.
+/// supply is never fixed or made burn-only, so whoever holds this cap can
+/// keep minting and burning. An OU takes it over with an `AdoptCurrency`
+/// proposal and then mints and burns by vote.
 /// - `MetadataCap<ARMNT>`: changes the name, description and icon URL in
-///   the coin registry.
+/// the coin registry.
 ///
 /// Publishing also mints the initial supply, 100,000 ARMNT, to the publisher.
 /// The coin is not regulated, so no address can be blocked and transfers cannot be paused.
@@ -62,11 +62,18 @@ public fun init_for_testing(ctx: &mut TxContext) {
     init(ARMNT {}, ctx)
 }
 
-#[test_only]
+// === Read-only views of the constants init used (added in v2) ===
+
+/// The coin's name, as registered in its Currency at publish.
+public fun name(): vector<u8> { NAME }
+
+/// The coin's symbol, as registered in its Currency at publish.
+public fun symbol(): vector<u8> { SYMBOL }
+
 public fun decimals(): u8 { DECIMALS }
 
-#[test_only]
+/// The supply minted to the publisher at publish. Total supply moves with
+/// minting and burning; read it from the TreasuryCap.
 public fun initial_supply(): u64 { INITIAL_SUPPLY }
 
-#[test_only]
 public fun icon_url(): vector<u8> { ICON_URL }
