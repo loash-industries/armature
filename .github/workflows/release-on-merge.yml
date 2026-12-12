@@ -7,6 +7,11 @@
 # dependencies: release_gate.py changed proposes it then. A package without
 # changes of its own is never proposed, so nothing is relinked automatically.
 # A record with "autoPropose": false opts the package out.
+#
+# Nothing is dispatched until someone approves the run: the propose job waits
+# on the release-approval environment (required reviewer, triex-root-infra
+# github_environments.tf). The plan job's summary lists what would be
+# proposed. Rejecting skips this merge; propose later from release.yml by hand.
 name: Release on merge
 
 on:
@@ -21,15 +26,19 @@ permissions:
   contents: read
   actions: write
 
-concurrency:
-  group: release-on-merge
-  cancel-in-progress: false
-
 jobs:
-  propose:
+  plan:
     runs-on: ubuntu-latest
+    # Only the plan is serialized. A propose run can wait days for approval,
+    # and a shared group would let a third merge cancel the second's queued run.
+    concurrency:
+      group: release-on-merge
+      cancel-in-progress: false
     env:
       PYTHONDONTWRITEBYTECODE: 1
+    outputs:
+      changed: ${{ steps.changed.outputs.changed }}
+      count: ${{ steps.changed.outputs.count }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -37,6 +46,7 @@ jobs:
           fetch-depth: 0
 
       - name: Find changed packages
+        id: changed
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -44,17 +54,35 @@ jobs:
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD~1); fi
           python3 scripts/release_gate.py changed --base "$base" --head HEAD > "$RUNNER_TEMP/changed.json"
           jq . "$RUNNER_TEMP/changed.json"
+          echo "changed=$(jq -c . "$RUNNER_TEMP/changed.json")" >> "$GITHUB_OUTPUT"
+          # Only packages that can be proposed now need an approval.
+          echo "count=$(jq '[.[] | select(.blockedBy | length == 0)] | length' "$RUNNER_TEMP/changed.json")" >> "$GITHUB_OUTPUT"
 
-      - name: Dispatch propose
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Summarize what approval would propose
         run: |
-          echo "### Release on merge" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Release on merge: awaiting approval" >> "$GITHUB_STEP_SUMMARY"
           if [ "$(jq length "$RUNNER_TEMP/changed.json")" -eq 0 ]; then
             echo "Nothing to propose." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          jq -c '.[]' "$RUNNER_TEMP/changed.json" | while read -r c; do
+          jq -r '.[] | "- `\(.package)` on \(.env)" + (if (.blockedBy | length) > 0 then ": waits for \(.blockedBy | join(", "))" else ": propose on approval" end)' \
+            "$RUNNER_TEMP/changed.json" >> "$GITHUB_STEP_SUMMARY"
+
+  propose:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    # Required reviewer: a merge proposes nothing until this is approved.
+    environment: release-approval
+    steps:
+      - name: Dispatch propose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANGED: ${{ needs.plan.outputs.changed }}
+        run: |
+          echo "### Release on merge" >> "$GITHUB_STEP_SUMMARY"
+          echo "$CHANGED" | jq -c '.[]' | while read -r c; do
             env=$(echo "$c" | jq -r .env)
             pkg=$(echo "$c" | jq -r .package)
             blocked=$(echo "$c" | jq -r '.blockedBy | join(", ")')
