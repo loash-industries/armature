@@ -29,6 +29,17 @@ class IndependentReleases(unittest.TestCase):
             (self.repo / rel).write_text((ROOT / rel).read_text())
         self.git("add", "-A")
         self.commit("test: working tree")
+        # Start from "everything recorded is released": the live records can trail
+        # main (a merged change awaiting its release), and the tests below assume a
+        # clean start.
+        path = self.repo / "deployments/ptu.json"
+        doc = json.loads(path.read_text())
+        for pkg, rec in doc["packages"].items():
+            if (self.repo / "packages" / pkg / "Move.toml").is_file():
+                rec["sourceHash"] = self.gate("source-hash", pkg).stdout.strip()
+        path.write_text(json.dumps(doc, indent=2) + "\n")
+        self.git("add", "-A")
+        self.commit("test: records match the working tree")
 
     def tearDown(self):
         self.tmp.cleanup()
