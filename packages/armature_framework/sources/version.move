@@ -46,7 +46,7 @@ use sui::event;
 // === Constants ===
 
 /// This release's package version. Bump on every upgrade, routine or security.
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 
 /// The oldest package version this release still trusts. Leave it on a routine
 /// upgrade; set it to `VERSION` on a security upgrade, then sweep `enforce_version`.

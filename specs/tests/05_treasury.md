@@ -43,6 +43,9 @@ These tests verify the withdrawal gate, the registry's sync with the balances, z
 | `test_deposit_zero_amount` | A zero-value coin is destroyed; nothing registered | `treasury_vault_tests` |
 | `test_claim_coin_recovers_direct_transfer` | A coin transferred to the vault's address is received into the balance | `treasury_vault_tests` |
 | `test_claim_coin_multiple_types` | SUI then USDC claimed; both balances kept | `treasury_vault_tests` |
+| `test_claim_funds_recovers_address_balance` | Funds sent to the vault's address are claimed in two parts by a non-member; `CoinClaimed` then `CoinDeposited`; the address balance ends at zero | `treasury_vault_tests` |
+| `test_claim_funds_same_transaction_and_types` | Funds sent earlier in the same transaction are claimable with settled ones; SUI and USDC both registered | `treasury_vault_tests` |
+| `test_claim_funds_more_than_sent_aborts` | Claiming more than the address holds aborts `sui::funds_accumulator::EObjectFundsInsufficient` | `treasury_vault_tests` |
 | `test_treasury_events` | `CoinDeposited`, `CoinWithdrawn`, `CoinClaimed` carry the vault and OU IDs, type string and amount | planned |
 
 **Emptiness and destruction**
@@ -188,6 +191,28 @@ scenario.next_tx(CREATOR);
 
 ---
 
+### claim_funds recovers funds sent as an address balance
+
+**Requirement:** `claim_funds<T>(vault, amount, ctx)` is permissionless. It withdraws `amount` from the funds of `T` held at the vault's address (`balance::withdraw_funds_from_object` on the vault's UID, which only `treasury_vault` can reach), emits `CoinClaimed` and deposits it. The funds can only go into the vault. It aborts `sui::funds_accumulator::EObjectFundsInsufficient` if the address holds less than `amount`; funds sent in earlier transactions count once they settle at a checkpoint boundary, and funds sent earlier in the same transaction count at once.
+
+**Why it matters:** `balance::send_funds` to the vault's address, as a wallet does when it pays an address balance, leaves no coin object for `claim_coin` to receive. Without this the funds would be stuck.
+
+```move
+// From treasury_vault_tests::test_claim_funds_recovers_address_balance
+let addr = vault_address(&mut scenario);
+balance::create_for_testing<SUI>(1_000).send_funds(addr);
+
+scenario.next_tx(NON_MEMBER);
+{
+    let mut vault = scenario.take_shared<TreasuryVault>();
+    vault.claim_funds<SUI>(400, scenario.ctx());
+    assert!(vault.balance<SUI>() == 400);
+    test_scenario::return_shared(vault);
+};
+```
+
+---
+
 ### Emptiness and destroy_empty
 
 **Requirement:** `is_empty` is true when `coin_types` is empty. `destroy_empty` (`public(package)`, called by `ou::destroy`) aborts `treasury_vault::EVaultNotEmpty` otherwise.
@@ -212,6 +237,6 @@ fun test_destroy_empty_aborts_on_non_empty_vault() {
 
 ### Treasury events (planned)
 
-**Requirement:** `deposit` emits `CoinDeposited { vault_id, ou_id, coin_type, amount, depositor }` (not for a zero-value coin); `withdraw` emits `CoinWithdrawn { vault_id, ou_id, coin_type, amount, recipient }`, where `recipient` is the transaction sender (the executor), not the handler's payee; `claim_coin` emits `CoinClaimed { …, claimer }` and then `CoinDeposited`.
+**Requirement:** `deposit` emits `CoinDeposited { vault_id, ou_id, coin_type, amount, depositor }` (not for a zero-value coin); `withdraw` emits `CoinWithdrawn { vault_id, ou_id, coin_type, amount, recipient }`, where `recipient` is the transaction sender (the executor), not the handler's payee; `claim_coin` and `claim_funds` emit `CoinClaimed { …, claimer }` and then `CoinDeposited`.
 
 **Why it matters:** Indexers build treasury history from these events. No test reads them today.

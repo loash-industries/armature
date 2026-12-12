@@ -1,0 +1,18 @@
+[package]
+name = "armature_mvr"
+edition = "2024"
+version = "0.0.1"
+
+[dependencies]
+armature = { local = "../armature_framework" }
+# MVR metadata. Testnet has v1 at 0xb96f44d0…b9f4, which has `new` and
+# `transfer` but not `receive`; this package calls only the first two.
+package_info = { git = "https://github.com/MystenLabs/mvr.git", subdir = "packages/package_info", rev = "8f914d05009664c6ea26791e4005cc5539a62e6a" }
+
+[environments]
+# The release team runs on the PTU framework. See docs/armature-mvr.md.
+ptu = "4c78adac"
+
+# package_info's Move.lock records its address under `testnet`, not `ptu`.
+[dep-replacements.ptu]
+package_info = { git = "https://github.com/MystenLabs/mvr.git", subdir = "packages/package_info", rev = "8f914d05009664c6ea26791e4005cc5539a62e6a", use-environment = "testnet" }

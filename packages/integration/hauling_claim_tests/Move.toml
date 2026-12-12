@@ -1,0 +1,23 @@
+[package]
+name = "hauling_claim_tests"
+version = "0.0.1"
+edition = "2024"
+
+# Unpublished. End-to-end tests of agreement_roles' claim gate on
+# hauling_agreements. Sui's package manager has no dev-dependencies, so a
+# test-only link between an extension and a composite would otherwise be a
+# full, published dependency of the extension. This package has no sources,
+# and nothing depends on it.
+#
+# Pins match the packages under test: armature as in agreement_roles and roles,
+# multicoin as in agreements and hauling_agreements.
+[dependencies]
+agreements = { local = "../../primitives/agreements" }
+roles = { local = "../../primitives/roles" }
+hauling_agreements = { local = "../../composites/hauling_agreements" }
+agreement_roles = { local = "../../extensions/agreement_roles" }
+armature = { git = "https://github.com/loash-industries/armature.git", subdir = "packages/armature_framework", rev = "cf027e9d518969d8f30c71d6264e2b927db2e32b" }
+multicoin = { git = "https://github.com/Algorithmic-Warfare/multicoin", subdir = "packages/multicoin", rev = "2772c26d24c02671726d39f167b8f772777875d9" }
+
+[environments]
+testnet_stillness = "4c78adac"
