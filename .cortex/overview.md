@@ -22,6 +22,17 @@ This repo contains only the on-chain Move smart contracts. Indexing lives in `ar
 | `armature_staking` | Stakes, delegates and per-scope stake totals for staked governance. Depends on nothing in Armature; the framework depends on it. Made immutable after audit, so it has no version gate. See `docs/staked-governance.md` |
 | `armature_token` | The Armature Network Token (ARMNT), the network's governance token (staked in a `governance::init_staked<ARMNT>` OU), 9 decimals, registered in Sui's coin registry. Open supply: `init` gives the publisher the TreasuryCap (mint and burn) and the MetadataCap; 100,000 ARMNT minted to the publisher at publish; unregulated, no dependencies. Make immutable after publish, then call `coin_registry::finalize_registration`. See `docs/armature-token.md` |
 
+The tiered vault and agreements packages moved here from armature-vault (cycle-8 branch); their git history stays in that repo. Their sources and `Move.toml` pins (armature_framework by git rev, world, multicoin, warehouse_receipts) are unchanged, and `.github/workflows/vault-move-test.yml` builds and tests them. Tier rules: `docs/armature-vault.md`.
+
+| Package | Purpose |
+|---------|---------|
+| `primitives/roles` | The shared `Principal` (player, machine key or OU board member) for role-gated packages |
+| `primitives/agreements` | What every agreement type shares: requests and requirements, `Spec`, `payout` |
+| `composites/armature_vault` | OU-gated vault for warehouse receipts (`OuReceiptVault`) and OU keyspaces, with an anchor OU on each |
+| `composites/hauling_agreements` | Collateralized hauling agreements with optional accept rules and observers |
+| `extensions/agreement_roles` | Claim gate that limits an agreement action to a list of principals |
+| `integration/hauling_claim_tests` | Unpublished end-to-end tests of the claim gate on hauling agreements |
+
 ### Key Modules
 
 - **`ou`** — OU lifecycle, root object, and the proposal-type registry (one dynamic-field slot per enabled type, keyed by the payload's `TypeName`; the root never grows with enabled types)

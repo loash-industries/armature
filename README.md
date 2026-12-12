@@ -39,6 +39,16 @@ This repo contains the on-chain Move packages only. The indexer lives in `armatu
 │   │       ├── subou/         #   create, spawn, spin-out, pause, asset/cap transfer
 │   │       ├── treasury/       #   send coin, small payments, inter-OU transfers
 │   │       └── upgrade/        #   package upgrades
+│   ├── primitives/             # Vault and agreements packages, in tiers
+│   │   ├── roles/              #   (see docs/armature-vault.md): the shared
+│   │   └── agreements/         #   Principal, and what every agreement shares
+│   ├── composites/
+│   │   ├── armature_vault/     #   OU-gated warehouse-receipt vault, keyspaces
+│   │   └── hauling_agreements/ #   collateralized hauling agreements
+│   ├── extensions/
+│   │   └── agreement_roles/    #   claim gate: who may act on an agreement
+│   ├── integration/
+│   │   └── hauling_claim_tests/ #  unpublished end-to-end tests
 │   └── armature_world_bridge/  # EVE Frontier world integration
 ├── specs/                      # Design docs, ADRs, and formal spec
 ├── proposals/                  # Proposal design docs and e2e tests
@@ -113,6 +123,24 @@ sui move test --path packages/armature_framework
 
 # Format
 bunx prettier-move -c packages/armature_framework/sources/**/*.move --write
+```
+
+### Vault and Agreements Packages
+
+The OU-gated receipt vault (`armature_vault`) and the agreements packages
+(`roles`, `agreements`, `hauling_agreements`, `agreement_roles`) moved here from
+[Algorithmic-Warfare/armature-vault](https://github.com/Algorithmic-Warfare/armature-vault),
+where its git history stays. They keep that repo's tiers under `packages/` (`primitives`,
+`composites`, `extensions`, `integration`), whose dependency rules are in
+[docs/armature-vault.md](docs/armature-vault.md). They still pin
+`armature_framework` by git revision rather than by local path, and
+[`.github/workflows/vault-move-test.yml`](.github/workflows/vault-move-test.yml)
+builds and tests them and checks each package's pins and allowed dependencies.
+
+```bash
+cd packages/composites/armature_vault
+sui move build --build-env testnet
+sui move test --build-env testnet
 ```
 
 ## License
