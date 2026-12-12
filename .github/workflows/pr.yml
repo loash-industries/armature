@@ -59,6 +59,16 @@ jobs:
           echo "$RUNNER_TEMP/sui-bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/sui-bin/sui" --version
 
+      # sui resolves `r.mvr` dependencies (the ptu dep-replacements) by running
+      # `mvr`, which must be 0.1.0 or later. Pinned in .mvr-version.
+      - name: Install MVR CLI
+        run: |
+          MVR_VERSION=$(tr -d '[:space:]' < .mvr-version)
+          curl -fsSL -o "$RUNNER_TEMP/sui-bin/mvr" \
+            "https://github.com/MystenLabs/mvr/releases/download/${MVR_VERSION}/mvr-ubuntu-x86_64"
+          chmod +x "$RUNNER_TEMP/sui-bin/mvr"
+          "$RUNNER_TEMP/sui-bin/mvr" --version
+
       - name: Setup Node.js (for prettier-move)
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -106,6 +116,17 @@ jobs:
             if [ -d "$dir" ] && [ -f "$dir/Move.toml" ]; then
               echo "Building $dir"
               sui move build --path "$dir"
+            fi
+          done
+
+      # The ptu build resolves dependencies through MVR names (dep-replacements.ptu),
+      # the path release.yml and signer-api take, so a bad name or pin fails here.
+      - name: Build Move packages for ptu (MVR dependencies)
+        run: |
+          for dir in packages/*; do
+            if [ -f "$dir/Move.toml" ] && grep -q '^ptu = ' "$dir/Move.toml"; then
+              echo "Building $dir for ptu"
+              sui move build --path "$dir" --build-env ptu
             fi
           done
 

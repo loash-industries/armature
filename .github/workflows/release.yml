@@ -156,6 +156,16 @@ jobs:
           "$RUNNER_TEMP/sui-bin/sui" --version
           echo "toolchain=${SUI_VERSION#testnet-v}" >> "$GITHUB_OUTPUT"
 
+      # sui resolves `r.mvr` dependencies (the ptu dep-replacements) by running
+      # `mvr`, which must be 0.1.0 or later. Pinned in .mvr-version.
+      - name: Install MVR CLI
+        run: |
+          MVR_VERSION=$(tr -d '[:space:]' < .mvr-version)
+          curl -fsSL -o "$RUNNER_TEMP/sui-bin/mvr" \
+            "https://github.com/MystenLabs/mvr/releases/download/${MVR_VERSION}/mvr-ubuntu-x86_64"
+          chmod +x "$RUNNER_TEMP/sui-bin/mvr"
+          "$RUNNER_TEMP/sui-bin/mvr" --version
+
       - name: Gate (released dependencies, ADR 0002)
         if: inputs.action != 'execute'
         run: |

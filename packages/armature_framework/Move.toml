@@ -7,5 +7,12 @@ armature_staking = { local = "../armature_staking" }
 
 [environments]
 testnet_stillness = "4c78adac"
-# PTU world (world-contracts env ptu, 1.1.26): the cycle-8 code on testnet. MVR @armature/ptu-v0.
+# PTU world (world-contracts env ptu, 1.1.26): the cycle-8 code on testnet.
+# MVR @armature/framework-c8-ptu-v0.
 ptu = "4c78adac"
+
+# On ptu, dependencies are MVR names pinned to released versions (ADR 0002), so
+# the build compiles against the source each version was released from. The local
+# paths above stay for testnet_stillness (no MVR names) and plain `sui move test`.
+[dep-replacements.ptu]
+armature_staking = { r.mvr = "@armature/staking-c8-ptu-v0/1" }

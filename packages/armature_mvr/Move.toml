@@ -13,6 +13,9 @@ package_info = { git = "https://github.com/MystenLabs/mvr.git", subdir = "packag
 # The release team runs on the PTU framework. See docs/armature-mvr.md.
 ptu = "4c78adac"
 
-# package_info's Move.lock records its address under `testnet`, not `ptu`.
+# On ptu, dependencies are MVR names pinned to released versions (ADR 0002).
+# @mvr/metadata/1 is the testnet package_info at 0xb96f44d0…b9f4. The paths above
+# stay for plain `sui move test`.
 [dep-replacements.ptu]
-package_info = { git = "https://github.com/MystenLabs/mvr.git", subdir = "packages/package_info", rev = "8f914d05009664c6ea26791e4005cc5539a62e6a", use-environment = "testnet" }
+armature = { r.mvr = "@armature/framework-c8-ptu-v0/3" }
+package_info = { r.mvr = "@mvr/metadata/1" }
