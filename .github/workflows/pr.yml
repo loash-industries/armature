@@ -31,6 +31,9 @@ jobs:
             move:
               - 'packages/**'
               - '.github/workflows/**'
+              # The release gate and its records are tested in this job.
+              - 'scripts/**'
+              - 'deployments/**'
             whitepaper:
               - 'whitepaper/**'
               - '.github/workflows/**'
