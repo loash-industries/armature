@@ -25,7 +25,7 @@ class IndependentReleases(unittest.TestCase):
         self.repo = Path(self.tmp.name) / "armature"
         run(ROOT.parent, "git", "clone", "-q", "--depth", "1", f"file://{ROOT}", str(self.repo))
         # Test the working tree's script and records, not only what's committed.
-        for rel in ("scripts/release_gate.py", "deployments/ptu.json"):
+        for rel in ("scripts/release_gate.py", "deployments/ptu.json", "deployments/live.json"):
             (self.repo / rel).write_text((ROOT / rel).read_text())
         self.git("add", "-A")
         self.commit("test: working tree")
@@ -57,9 +57,16 @@ class IndependentReleases(unittest.TestCase):
             self.fail(f"release_gate {' '.join(args)} failed: {p.stderr}")
         return p
 
-    def changed(self, base):
+    def changed(self, base, env="ptu"):
+        """Planned releases on env. The fixtures are the real records, and
+        other envs (live) release the same packages, so the scenarios below
+        look at ptu's plans only."""
         p = self.gate("changed", "--base", base)
-        return {(c["env"], c["package"]): c["blockedBy"] for c in json.loads(p.stdout)}
+        return {
+            (c["env"], c["package"]): c["blockedBy"]
+            for c in json.loads(p.stdout)
+            if c["env"] == env
+        }
 
     def touch(self, pkg, msg=None):
         f = sorted((self.repo / f"packages/{pkg}/sources").glob("*.move"))[0]
@@ -137,6 +144,8 @@ class IndependentReleases(unittest.TestCase):
 
         # The push proposes the framework only; its dependents are left alone.
         self.assertEqual(self.changed(base), {("ptu", "armature_framework"): []})
+        # live is held by its own release team and auto-proposes too.
+        self.assertEqual(self.changed(base, "live"), {("live", "armature_framework"): []})
         self.gate("check", "--env", "ptu", "--package", "armature_framework")
 
         before_records = self.git("rev-parse", "HEAD")
