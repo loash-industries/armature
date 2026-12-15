@@ -5,7 +5,6 @@
   "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
   "packages": {
     "armature_staking": {
-      "autoPropose": false,
       "originalId": "0xdaadaa80a26f772cb0fb9d8ed8ecc1562b70f3382840e8909bb065acba7c8ed7",
       "publishedAt": "0xdaadaa80a26f772cb0fb9d8ed8ecc1562b70f3382840e8909bb065acba7c8ed7",
       "upgradeCap": "0x25a642adb27f34028fc2d194949a504c1899a22f42e0412bd74bb346657bb0c0",
@@ -16,12 +15,15 @@
       "txDigest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
       "sourceHash": "552e70a599b5d4b4e8c089d13c8ff6a2e2969df8cecc9f735a32dc0c5a151f4f",
       "sourceVerified": "git",
+      "custody": {
+        "ou": "0xf8e7f8bf0f2452ad0f0c135c7a32497db6f4678165772b43d6a2ad9e1d0464fc",
+        "vault": "0x5e74d097f05618bafe05e86439fec27cdbd69661c3c673c15a7be118e9701f28"
+      },
       "linked": {},
       "releasedAt": "2026-12-15T12:49:13Z",
       "history": []
     },
     "armature_framework": {
-      "autoPropose": false,
       "originalId": "0x32b1f98d0083a082e6b75a62471960c07f54efc6f37bf620278d06b2fd8e9a32",
       "publishedAt": "0x32b1f98d0083a082e6b75a62471960c07f54efc6f37bf620278d06b2fd8e9a32",
       "upgradeCap": "0x4643a3f3b839f9ef7fe1d3d06c3bc540734271e3c3772ee576310988182ed6fd",
@@ -32,6 +34,10 @@
       "txDigest": "4sUP7zLHwSvjPzyn1Feu8TLHtDzTegimhFwHhiMfHovz",
       "sourceHash": "8fbfff854f5f10adb4479cda132314213ba4271ee621422a88032f49cf69388d",
       "sourceVerified": "git",
+      "custody": {
+        "ou": "0xf8e7f8bf0f2452ad0f0c135c7a32497db6f4678165772b43d6a2ad9e1d0464fc",
+        "vault": "0x5e74d097f05618bafe05e86439fec27cdbd69661c3c673c15a7be118e9701f28"
+      },
       "linked": {
         "armature_staking": 1
       },
@@ -39,7 +45,6 @@
       "history": []
     },
     "armature_proposals": {
-      "autoPropose": false,
       "originalId": "0xab440115e2c3653d89260fd80d02591200c8cec5eb835a839cc623e982dc735b",
       "publishedAt": "0xab440115e2c3653d89260fd80d02591200c8cec5eb835a839cc623e982dc735b",
       "upgradeCap": "0x31c8db407726e9491c9ca2f4b47e3238be387fd19f5b3011d7a0947af962c4a1",
@@ -50,6 +55,10 @@
       "txDigest": "2JpyuCZPPPUgztfDYAPnKqT29WNH8QfxGrA3WuzYEjb2",
       "sourceHash": "1bc6aa3aa23354655c650ad4f9876d07c56479e281903d67e6b96a08a36dccc7",
       "sourceVerified": "git",
+      "custody": {
+        "ou": "0xf8e7f8bf0f2452ad0f0c135c7a32497db6f4678165772b43d6a2ad9e1d0464fc",
+        "vault": "0x5e74d097f05618bafe05e86439fec27cdbd69661c3c673c15a7be118e9701f28"
+      },
       "linked": {
         "armature_staking": 1,
         "armature_framework": 1
@@ -58,7 +67,6 @@
       "history": []
     },
     "armature_token": {
-      "autoPropose": false,
       "originalId": "0xdf9b1bce246e134fda78e25d6b9ae18639a5052dd5104eb7df1494426aad6c09",
       "publishedAt": "0xdf9b1bce246e134fda78e25d6b9ae18639a5052dd5104eb7df1494426aad6c09",
       "upgradeCap": "0x3b43dd7c52f59057553ab0d5d0a94de51bb793bedc1436fcedaaccc493390abc",
@@ -69,6 +77,10 @@
       "txDigest": "HE3B69aQqmSUe2zaSbYZTJbESbNBcapL7MLPKzwggc9e",
       "sourceHash": "ddc3ebebfdc38a4567a40ae4675a6a90a6dc6ef306d98c221ff67e38df42b9a3",
       "sourceVerified": "git",
+      "custody": {
+        "ou": "0xf8e7f8bf0f2452ad0f0c135c7a32497db6f4678165772b43d6a2ad9e1d0464fc",
+        "vault": "0x5e74d097f05618bafe05e86439fec27cdbd69661c3c673c15a7be118e9701f28"
+      },
       "linked": {},
       "releasedAt": "2026-12-15T14:36:55Z",
       "history": []
