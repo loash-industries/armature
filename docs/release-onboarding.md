@@ -8,7 +8,7 @@ Check three things first.
 
 The package's local dependencies have to be in the records. signer-api builds a package with local dependencies only when they are released ([ADR 0002](adr/0002-independent-releases.md)): it recomputes each dependency's `sourceHash` from the commit and refuses the build unless it matches the dependency's record in `deployments/<env>.json`. So every dependency needs a complete record (Step 4) before a dependent can be released.
 
-The env has to have a release team and a GitHub Environment. For `testnet_stillness` and `ptu` the environments `release-testnet_stillness` and `release-ptu` exist (triex-root-infra `github_environments.tf`), and signer-api accepts both (`RELEASE_OIDC_ENVIRONMENTS` in signer-api-workload's prd values). The release team for both is OU `0x3858…2f36`, with vault `0x2d02…f529`.
+The env has to have a release team and a GitHub Environment. For `testnet_stillness`, `ptu` and `live` the environments `release-testnet_stillness`, `release-ptu` and `release-live` exist (triex-root-infra `github_environments.tf`), and signer-api accepts all three (`RELEASE_OIDC_ENVIRONMENTS` in signer-api-workload's prd values). The release team for all three is OU `0x3858…2f36`, with vault `0x2d02…f529`.
 
 The package needs an MVR name. Pick it with the cortex-config skill `platform/mvr-package-naming`. A package meant to persist unchanged into mainnet takes the unqualified mainnet form even on testnet (ARMNT is `@armature/token-v0`); everything else takes `@armature/<pkg>-c<cycle>-<env>-v<N>`.
 

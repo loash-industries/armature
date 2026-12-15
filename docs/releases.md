@@ -52,7 +52,7 @@ Versions released before a package had a `PackageInfo` have no git versioning. D
 
 ## Setup Each Environment Needs
 
-- A GitHub Environment `release-<env>`, limited to the main branch, with the variable `SIGNER_API_URL` and optionally `ARMATURE_RELEASES_URL` for the vote link. Environments are declared in triex-root-infra `github_environments.tf`; `release-testnet_stillness` and `release-ptu` exist.
+- A GitHub Environment `release-<env>`, limited to the main branch, with the variable `SIGNER_API_URL` and optionally `ARMATURE_RELEASES_URL` for the vote link. Environments are declared in triex-root-infra `github_environments.tf`; `release-testnet_stillness`, `release-ptu` and `release-live` exist.
 - The release GitHub App `armature-release` (ID 6161861), installed on this repository only with contents and pull-requests write. Its ID is in each environment's variable `RELEASE_APP_ID` and its key in the environment secret `RELEASE_APP_PRIVATE_KEY`. It is a bypass actor on armature's main for pull requests only, so it can merge records PRs (triex-root-infra `github_rulesets.tf`).
 - signer-api configured to accept that environment name, with the package and its cap in its allowlist ([release-onboarding.md](release-onboarding.md), Step 4).
 - armature-app-api able to dispatch `release.yml` (Actions write on this repository only), for execute on the deciding vote.
