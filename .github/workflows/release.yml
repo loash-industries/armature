@@ -42,7 +42,7 @@ on:
       env:
         description: Move environment
         type: choice
-        options: [testnet_stillness, ptu]
+        options: [testnet_stillness, ptu, live]
       package:
         description: Package directory under packages/ (execute reads it from the proposal)
         type: choice
