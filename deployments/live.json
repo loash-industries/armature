@@ -56,10 +56,35 @@
       },
       "releasedAt": "2026-12-15T12:49:55Z",
       "history": []
+    },
+    "armature_token": {
+      "autoPropose": false,
+      "originalId": "0xdf9b1bce246e134fda78e25d6b9ae18639a5052dd5104eb7df1494426aad6c09",
+      "publishedAt": "0xdf9b1bce246e134fda78e25d6b9ae18639a5052dd5104eb7df1494426aad6c09",
+      "upgradeCap": "0x3b43dd7c52f59057553ab0d5d0a94de51bb793bedc1436fcedaaccc493390abc",
+      "version": 1,
+      "toolchain": "1.86.0",
+      "sourceCommit": "a95261a56c57f448dc6999dc9a8129dcb67d71ff",
+      "digest": "HE3B69aQqmSUe2zaSbYZTJbESbNBcapL7MLPKzwggc9e",
+      "txDigest": "HE3B69aQqmSUe2zaSbYZTJbESbNBcapL7MLPKzwggc9e",
+      "sourceHash": "ddc3ebebfdc38a4567a40ae4675a6a90a6dc6ef306d98c221ff67e38df42b9a3",
+      "sourceVerified": "git",
+      "linked": {},
+      "releasedAt": "2026-12-15T14:36:55Z",
+      "history": []
     }
   },
   "sharedObjects": {
-    "stakingRegistry": "0xfadf4c08a29b1b9c520f48fb5f856f557bf31e1869e54f4885bbeb2ffae71a34"
+    "stakingRegistry": "0xfadf4c08a29b1b9c520f48fb5f856f557bf31e1869e54f4885bbeb2ffae71a34",
+    "armntCurrency": "0x01b224e75ded9fed8fbdae78889deaf1dcbd6ae20d1ba3ff20b00addbe981a3b"
   },
-  "publisher": "0xe788b6ce6a6d972a6cf1fdc30f508de6ab76ccdd182c3f3de7d6663c4243aeab"
+  "publisher": "0xe788b6ce6a6d972a6cf1fdc30f508de6ab76ccdd182c3f3de7d6663c4243aeab",
+  "mvr": {
+    "armature_token": {
+      "name": "@armature/token",
+      "packageInfo": "0x662314f8b7e1c9a2a38f323d89be1b15fea3d65487af10699bcfa05bb2524ccb",
+      "packageInfoDigest": "4q41KR7B2UikGYJxcJ48DLJ3rzL5WmLrX398Pj8Tnupk",
+      "appCap": "0x20ed1ea26e73c05c1d2ef085eceedb6bcfdc937aaa2a8705d5b7c4daf0e0d4b5"
+    }
+  }
 }

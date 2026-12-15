@@ -7,3 +7,5 @@ version = "0.0.1"
 
 [environments]
 testnet_stillness = "4c78adac"
+# Live world (world-contracts env live): the cycle-8 play server on testnet (c8-live).
+live = "4c78adac"
