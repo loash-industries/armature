@@ -121,9 +121,39 @@ def closure(g: dict[str, list[str]], pkg: str) -> list[str]:
     return [p for p in order if p != pkg]
 
 
+TABLE_HEADER = re.compile(rb"^\s*\[[A-Za-z0-9_.-]+\]\s*(#.*)?$")
+
+
+def without_environments(manifest: bytes) -> bytes:
+    """Move.toml minus its [environments] table, from that header up to the next one.
+
+    [environments] only names the chain each build env targets: adding an env never
+    changes the bytecode an existing env builds, so it must not make every recorded
+    release look stale. signer-api's release-train.ts strips it the same way.
+    """
+    out, skip = [], False
+    for line in manifest.split(b"\n"):
+        if TABLE_HEADER.match(line):
+            skip = line.split(b"#", 1)[0].strip() == b"[environments]"
+        if not skip:
+            out.append(line)
+    return b"\n".join(out)
+
+
+def git_blob_hash(content: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+
+
 def source_hash(pkg: str, rev: str = "HEAD") -> str:
+    """sha256 over the git tree of sources/ and the blob of Move.toml without [environments].
+
+    A manifest with no [environments] table hashes exactly as its git blob.
+    """
     tree = git("rev-parse", f"{rev}:packages/{pkg}/sources")
-    manifest = git("rev-parse", f"{rev}:packages/{pkg}/Move.toml")
+    raw = subprocess.run(
+        ["git", "show", f"{rev}:packages/{pkg}/Move.toml"], cwd=ROOT, check=True, capture_output=True
+    ).stdout
+    manifest = git_blob_hash(without_environments(raw))
     return hashlib.sha256(f"sources {tree}\nmanifest {manifest}\n".encode()).hexdigest()
 
 

@@ -112,6 +112,25 @@ class IndependentReleases(unittest.TestCase):
     def test_nothing_changed_proposes_nothing(self):
         self.assertEqual(self.changed("HEAD"), {})
 
+    def test_adding_an_env_is_not_a_change(self):
+        # [environments] only names chains; a new env (c8-live) must not make
+        # every recorded release in the other envs look stale.
+        base = self.git("rev-parse", "HEAD")
+        for pkg in ("armature_staking", "armature_framework", "armature_proposals"):
+            f = self.repo / f"packages/{pkg}/Move.toml"
+            f.write_text(f.read_text().replace('ptu = "4c78adac"\n', 'ptu = "4c78adac"\n# a new world\nnew_env = "4c78adac"\n'))
+        self.git("add", "-A")
+        self.commit("add an env")
+        self.assertEqual(self.changed(base), {})
+
+    def test_other_manifest_changes_still_count(self):
+        base = self.git("rev-parse", "HEAD")
+        f = self.repo / "packages/armature_staking/Move.toml"
+        f.write_text(f.read_text().replace('version = "0.0.1"', 'version = "0.0.2"'))
+        self.git("add", "-A")
+        self.commit("bump manifest version")
+        self.assertIn(("ptu", "armature_staking"), self.changed(base))
+
     def test_framework_releases_alone(self):
         base = self.git("rev-parse", "HEAD")
         self.touch_framework()

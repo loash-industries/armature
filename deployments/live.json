@@ -14,7 +14,7 @@
       "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
       "digest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
       "txDigest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
-      "sourceHash": "5309f6aa43f0662985f518c4ace516b65ad0695c78123c2da0d5e62f713c9247",
+      "sourceHash": "552e70a599b5d4b4e8c089d13c8ff6a2e2969df8cecc9f735a32dc0c5a151f4f",
       "sourceVerified": "git",
       "linked": {},
       "releasedAt": "2026-12-15T12:49:13Z",
@@ -30,7 +30,7 @@
       "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
       "digest": "4sUP7zLHwSvjPzyn1Feu8TLHtDzTegimhFwHhiMfHovz",
       "txDigest": "4sUP7zLHwSvjPzyn1Feu8TLHtDzTegimhFwHhiMfHovz",
-      "sourceHash": "0b700b8d28d94532c3a072998c460d9468843f6a943872db616a8a977fd1cac9",
+      "sourceHash": "8fbfff854f5f10adb4479cda132314213ba4271ee621422a88032f49cf69388d",
       "sourceVerified": "git",
       "linked": {
         "armature_staking": 1
@@ -48,7 +48,7 @@
       "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
       "digest": "2JpyuCZPPPUgztfDYAPnKqT29WNH8QfxGrA3WuzYEjb2",
       "txDigest": "2JpyuCZPPPUgztfDYAPnKqT29WNH8QfxGrA3WuzYEjb2",
-      "sourceHash": "894f3302df272eaf0c9f3b560ac7ff33564266fd520958e3d42d1bf5b9f554cb",
+      "sourceHash": "1bc6aa3aa23354655c650ad4f9876d07c56479e281903d67e6b96a08a36dccc7",
       "sourceVerified": "git",
       "linked": {
         "armature_staking": 1,
