@@ -1,0 +1,65 @@
+{
+  "chainId": "4c78adac",
+  "network": "testnet",
+  "world": "live (world-contracts env live, cycle 8)",
+  "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
+  "packages": {
+    "armature_staking": {
+      "autoPropose": false,
+      "originalId": "0xdaadaa80a26f772cb0fb9d8ed8ecc1562b70f3382840e8909bb065acba7c8ed7",
+      "publishedAt": "0xdaadaa80a26f772cb0fb9d8ed8ecc1562b70f3382840e8909bb065acba7c8ed7",
+      "upgradeCap": "0x25a642adb27f34028fc2d194949a504c1899a22f42e0412bd74bb346657bb0c0",
+      "version": 1,
+      "toolchain": "1.86.0",
+      "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
+      "digest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
+      "txDigest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
+      "sourceHash": "5309f6aa43f0662985f518c4ace516b65ad0695c78123c2da0d5e62f713c9247",
+      "sourceVerified": "git",
+      "linked": {},
+      "releasedAt": "2026-12-15T12:49:13Z",
+      "history": []
+    },
+    "armature_framework": {
+      "autoPropose": false,
+      "originalId": "0x32b1f98d0083a082e6b75a62471960c07f54efc6f37bf620278d06b2fd8e9a32",
+      "publishedAt": "0x32b1f98d0083a082e6b75a62471960c07f54efc6f37bf620278d06b2fd8e9a32",
+      "upgradeCap": "0x4643a3f3b839f9ef7fe1d3d06c3bc540734271e3c3772ee576310988182ed6fd",
+      "version": 1,
+      "toolchain": "1.86.0",
+      "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
+      "digest": "4sUP7zLHwSvjPzyn1Feu8TLHtDzTegimhFwHhiMfHovz",
+      "txDigest": "4sUP7zLHwSvjPzyn1Feu8TLHtDzTegimhFwHhiMfHovz",
+      "sourceHash": "0b700b8d28d94532c3a072998c460d9468843f6a943872db616a8a977fd1cac9",
+      "sourceVerified": "git",
+      "linked": {
+        "armature_staking": 1
+      },
+      "releasedAt": "2026-12-15T12:49:29Z",
+      "history": []
+    },
+    "armature_proposals": {
+      "autoPropose": false,
+      "originalId": "0xab440115e2c3653d89260fd80d02591200c8cec5eb835a839cc623e982dc735b",
+      "publishedAt": "0xab440115e2c3653d89260fd80d02591200c8cec5eb835a839cc623e982dc735b",
+      "upgradeCap": "0x31c8db407726e9491c9ca2f4b47e3238be387fd19f5b3011d7a0947af962c4a1",
+      "version": 1,
+      "toolchain": "1.86.0",
+      "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
+      "digest": "2JpyuCZPPPUgztfDYAPnKqT29WNH8QfxGrA3WuzYEjb2",
+      "txDigest": "2JpyuCZPPPUgztfDYAPnKqT29WNH8QfxGrA3WuzYEjb2",
+      "sourceHash": "894f3302df272eaf0c9f3b560ac7ff33564266fd520958e3d42d1bf5b9f554cb",
+      "sourceVerified": "git",
+      "linked": {
+        "armature_staking": 1,
+        "armature_framework": 1
+      },
+      "releasedAt": "2026-12-15T12:49:55Z",
+      "history": []
+    }
+  },
+  "sharedObjects": {
+    "stakingRegistry": "0xfadf4c08a29b1b9c520f48fb5f856f557bf31e1869e54f4885bbeb2ffae71a34"
+  },
+  "publisher": "0xe788b6ce6a6d972a6cf1fdc30f508de6ab76ccdd182c3f3de7d6663c4243aeab"
+}
