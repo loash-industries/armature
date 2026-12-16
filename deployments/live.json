@@ -199,6 +199,13 @@
       "packageInfoDigest": "2Cp9iyxHAr4QPSVPucWNz6dAvzXJmAd3xK9QdJ5THauQ",
       "appCap": "0xdff57f71979f337ec8d7ea9c706d9a4fe10d5fc09b0830e739ca1142f700a02d",
       "registerTx": "7MUHKfmpkeCuzyrMYTbpxm68S8zU3nLNk5xFh3vbvuXn (mainnet)"
+    },
+    "armature_trading": {
+      "name": "@armature/trading-c8-live-v0",
+      "packageInfo": "0x303c2fe92a84c908457b7ac14e9dd1352d7a451b495b95de4dcbb378231e9b1e",
+      "packageInfoDigest": "HdE9kFEkSfukk2RW638mA3QdDf1zJRr2avP7EL1YBaeQ",
+      "appCap": "0xed338f36d0d25460d67b76371943e973976e02ce4799b6323558d2b1add3a204",
+      "registerTx": "3yp6gAGoYKhWCLR8kqXZJM7aAM8pEpVMdsa8Kvt843Mi (mainnet)"
     }
   }
 }
