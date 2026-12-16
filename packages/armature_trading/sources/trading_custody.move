@@ -15,7 +15,7 @@
 /// the stored caps cannot be revoked or replaced.
 module armature_trading::trading_custody {
     use sui::event;
-    use triex::trading_account::{Self, DepositCap, WithdrawCap, TradeCap};
+    use triex::{fee_policy::FeePolicy, trading_account::{Self, DepositCap, WithdrawCap, TradeCap}};
 
     // === Structs ===
 
@@ -40,16 +40,17 @@ module armature_trading::trading_custody {
     // === Create ===
 
     /// Share a custody for `ou_id` holding the caps of a new TradingAccount
-    /// owned by the custody's address, and share the account.
+    /// owned by the custody's address, and share the account. `policy` is
+    /// triex's version gate for account creation.
     /// Returns (custody_id, trading_account_id).
-    public(package) fun create(ou_id: ID, ctx: &mut TxContext): (ID, ID) {
+    public(package) fun create(policy: &FeePolicy, ou_id: ID, ctx: &mut TxContext): (ID, ID) {
         let mut id = object::new(ctx);
         let (
             trading_account,
             deposit_cap,
             withdraw_cap,
             trade_cap,
-        ) = trading_account::new_with_uid_owner_and_caps(&mut id, ctx);
+        ) = trading_account::new_with_uid_owner_and_caps(policy, &mut id, ctx);
         let trading_account_id = object::id(&trading_account);
         let custody = TradingCustody {
             id,
