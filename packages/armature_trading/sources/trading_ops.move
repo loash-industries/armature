@@ -57,12 +57,14 @@ module armature_trading::trading_ops {
 
     /// Open a TradingAccount for the ticket's OU, owned by a new shared
     /// `TradingCustody` that holds its caps. The account can trade as soon as
-    /// this transaction commits.
+    /// this transaction commits. triex version-gates account creation on
+    /// `policy`.
     public fun execute_setup_trading_account(
+        policy: &FeePolicy,
         ticket: ExecutionTicket<SetupTradingAccount>,
         ctx: &mut TxContext,
     ) {
-        let (_, _) = trading_custody::create(ticket.ticket_ou_id(), ctx);
+        let (_, _) = trading_custody::create(policy, ticket.ticket_ou_id(), ctx);
         ticket.discharge(setup_trading_account::permit());
     }
 
@@ -174,7 +176,7 @@ module armature_trading::trading_ops {
             payload.trading_account_id(),
         );
 
-        let proof = trading_account.generate_proof_as_trader(custody.trade_cap(), ctx);
+        let proof = trading_account.generate_proof_as_trader(policy, custody.trade_cap(), ctx);
         let _order_info = pool.place_limit_order(
             policy,
             trading_account,
@@ -210,7 +212,7 @@ module armature_trading::trading_ops {
             payload.trading_account_id(),
         );
 
-        let proof = trading_account.generate_proof_as_trader(custody.trade_cap(), ctx);
+        let proof = trading_account.generate_proof_as_trader(policy, custody.trade_cap(), ctx);
         let _order_info = pool.place_market_order(
             policy,
             trading_account,
@@ -243,7 +245,7 @@ module armature_trading::trading_ops {
             payload.trading_account_id(),
         );
 
-        let proof = trading_account.generate_proof_as_trader(custody.trade_cap(), ctx);
+        let proof = trading_account.generate_proof_as_trader(policy, custody.trade_cap(), ctx);
         pool.cancel_order(policy, trading_account, &proof, payload.order_id(), clock, ctx);
 
         ticket.discharge(cancel_order::permit());
@@ -269,7 +271,7 @@ module armature_trading::trading_ops {
             payload.trading_account_id(),
         );
 
-        let proof = trading_account.generate_proof_as_trader(custody.trade_cap(), ctx);
+        let proof = trading_account.generate_proof_as_trader(policy, custody.trade_cap(), ctx);
         let _order_info = pool.place_limit_order(
             policy,
             trading_account,
@@ -289,6 +291,7 @@ module armature_trading::trading_ops {
 
     public fun execute_cancel_order_coin<BaseAsset, QuoteAsset>(
         pool: &mut Pool<BaseAsset, QuoteAsset>,
+        policy: &FeePolicy,
         custody: &TradingCustody,
         trading_account: &mut TradingAccount,
         clock: &Clock,
@@ -304,7 +307,7 @@ module armature_trading::trading_ops {
             payload.trading_account_id(),
         );
 
-        let proof = trading_account.generate_proof_as_trader(custody.trade_cap(), ctx);
+        let proof = trading_account.generate_proof_as_trader(policy, custody.trade_cap(), ctx);
         pool.cancel_order(trading_account, &proof, payload.order_id(), clock, ctx);
 
         ticket.discharge(cancel_order_coin::permit());

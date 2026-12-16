@@ -2,8 +2,8 @@
 
 This package moved here from
 [Algorithmic-Warfare/armature-trading](https://github.com/Algorithmic-Warfare/armature-trading)
-(its `main` branch), whose git history stays there. It still pins `armature_framework` and
-`armature_vault` by git revision, as listed below, not by local path.
+(its `main` branch), whose git history stays there. It takes `armature_framework`,
+`armature_vault` and `roles` from this repo by local path.
 
 `armature_trading` is a standalone, optional Move package that lets an Armature
 OU trade on the [Trinary Exchange](https://trinary.exchange) order book
@@ -12,19 +12,21 @@ runs through the `ExecutionTicket<P>` proposal pipeline in `armature_framework`.
 Each one works on its own, inside a composite proposal, or through an
 `ExternalExecutionCap`, with no changes to the framework.
 
-## Target environment: `testnet_stillness` (cycle 7)
+## Target environment: `live` (cycle 8, c8-live)
 
 | Dep | Source | Rev |
 |-----|--------|-----|
-| `armature` (framework) | loash-industries/armature `packages/armature_framework` | `ae60685` |
-| `armature_vault` | Algorithmic-Warfare/armature-vault `packages/armature_vault` | `3e80649` |
-| `triex` | loash-industries/trinary-exchange `packages/triex` (`main`, published `0xdbf259ed…`) | `bdcdaed` |
-| `multicoin` | Algorithmic-Warfare/multicoin `packages/multicoin` | `2772c26` |
+| `armature` (framework) | this repo, `packages/armature_framework` | local |
+| `armature_vault` | this repo, `packages/composites/armature_vault` | local |
+| `roles` | this repo, `packages/primitives/roles` | local |
+| `triex` | loash-industries/trinary-exchange `packages/triex` (live `0x16c12cd5…`) | `e039a40` |
+| `multicoin` | loash-industries/trinary-exchange `packages/multicoin` (live `0x40a757c3…`) | `e039a40` |
+| `token` (CRED) | loash-industries/cred `packages/token` | `843539e` |
 
-triex and armature_vault both pin multicoin at `2772c26`. The `override = true`
-on multicoin (and on armature, which armature_vault also pins) unifies them, so
-the `OuReceiptVault`'s `multicoin::Balance` and the `TradingAccount`'s are the
-same type.
+`e039a40` is the trinary-exchange commit that records the c8-live publish
+(trinary-exchange#52). armature_vault pins multicoin at the same commit, so the
+`OuReceiptVault`'s `multicoin::Balance` and the `TradingAccount`'s are the same
+type. `token` is pinned to the cred commit triex itself pins.
 
 ## How an OU holds a TradingAccount
 
@@ -32,7 +34,8 @@ A triex `TradingAccount` has a fixed `owner` address, and only the owner may
 mint caps. An OU cannot sign as any address, so the account is owned by a
 shared `TradingCustody` object. **`SetupTradingAccount`** (governance) creates
 the custody and calls triex's `new_with_uid_owner_and_caps` (TRIEX-158) with
-the custody's UID. triex returns the Deposit, Withdraw and Trade caps, and they
+the custody's UID and the shared `FeePolicy` (triex version-gates account
+creation and every `TradeProof` on it). triex returns the Deposit, Withdraw and Trade caps, and they
 are stored in the custody in the same transaction. The account can trade as
 soon as setup commits.
 
@@ -91,9 +94,8 @@ executor is a board member of the ticket's OU.
 
 ```bash
 cd packages/armature_trading
-sui move build -e testnet_stillness
-# triex exceeds the default 10 MB test arena; needs sui >= 1.81
-sui move test -e testnet_stillness --package-size 16
+sui move build -e live
+sui move test -e live
 ```
 
 The tests cover setup, the deposit and sweep handlers, `CreateMulticoinPool`
@@ -102,14 +104,13 @@ the last two also through `board_voting::submit_vote_execute`. The multicoin
 order handlers (`PlaceLimitOrder`, `PlaceMarketOrder`, `CancelOrder`) are only
 type-checked.
 
-## Publishing for cycle 7
+## Publishing for cycle 8
 
-This is a breaking change from the published `testnet_stillness` package: the
-dependencies, payload fields and handler signatures all differ. It needs a
-fresh publish, not an upgrade. The package has no publish record (no
-`Published.toml` or `Move.lock`); publishing to `testnet_stillness` creates
-both. Publish after triex, armature and armature_vault are published for the
-cycle.
+The c8 build is a fresh `live` lineage, not an upgrade of the
+`testnet_stillness` package: the dependencies changed, and the setup and
+coin-cancel handlers now take `&FeePolicy`. Publish to `live` with the
+toolchain in `.sui-version` (`sui client publish -e live`), after triex,
+armature and armature_vault, which are already published on live.
 
 ## Open items
 

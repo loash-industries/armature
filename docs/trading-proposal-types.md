@@ -11,7 +11,7 @@ Every payload except `SetupTradingAccount` and `CreateMulticoinPool` names its `
 ## Account Setup
 
 ### `SetupTradingAccount`
-Create a shared `TradingCustody` for the ticket's OU and a shared `TradingAccount` owned by the custody's address. triex's `new_with_uid_owner_and_caps` returns the account's `DepositCap`, `WithdrawCap` and `TradeCap`, and the custody stores them in the same transaction, so the other types can run as soon as setup commits. Empty payload: the OU comes from the ticket. Permission bits: none.
+Create a shared `TradingCustody` for the ticket's OU and a shared `TradingAccount` owned by the custody's address. triex's `new_with_uid_owner_and_caps` (version-gated on the shared `FeePolicy` the handler takes) returns the account's `DepositCap`, `WithdrawCap` and `TradeCap`, and the custody stores them in the same transaction, so the other types can run as soon as setup commits. Empty payload: the OU comes from the ticket. Permission bits: none.
 
 An OU may run this more than once to hold several accounts.
 
@@ -49,7 +49,7 @@ Cancel resting order `order_id` (`u128`) on the named `MultiCoinPool<QuoteAsset>
 Place a limit order on the triex coin `Pool<BaseAsset, QuoteAsset>` named by `pool_id`. Both sides are `Coin<T>` types; `quantity` is in base units. `is_bid = true` buys base; `is_bid = false` sells it. Same fields as `PlaceLimitOrder`. Permission bits: none.
 
 ### `CancelOrderCoin<BaseAsset, QuoteAsset>`
-Cancel resting order `order_id` (`u128`) on the named coin `Pool<BaseAsset, QuoteAsset>`. Unlocked funds settle back into the `TradingAccount`. Unlike the multicoin cancel, the handler takes no `FeePolicy`. Permission bits: none.
+Cancel resting order `order_id` (`u128`) on the named coin `Pool<BaseAsset, QuoteAsset>`. Unlocked funds settle back into the `TradingAccount`. The handler takes the shared `FeePolicy` for triex's version gate on the `TradeProof`; the coin pool itself does not read it. Permission bits: none.
 
 ---
 

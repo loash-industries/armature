@@ -13,11 +13,9 @@ module armature_trading::trading_ops_tests {
         trading_ops,
         trading_test_utils as utils
     };
-    use armature_vault::{
-        acl::{Self as acl, Principal},
-        ou_receipt_vault::{Self as vault, OuReceiptVault, Role}
-    };
+    use armature_vault::ou_receipt_vault::{Self as vault, OuReceiptVault, Role};
     use multicoin::multicoin::{Self, Collection, CollectionCap};
+    use roles::acl::{Self as acl, Principal};
     use sui::{coin, sui::SUI, test_scenario as ts, vec_map};
     use triex::trading_account::TradingAccount;
 

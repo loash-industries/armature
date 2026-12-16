@@ -62,9 +62,12 @@ module armature_trading::coin_trading_tests {
         let registry_id = registry::test_registry(scenario.ctx());
         let cap = registry::get_admin_cap_for_testing(scenario.ctx());
         let mut policy = fee_policy::create_for_testing(scenario.ctx());
-        policy.bootstrap_quote<QUOTE>(0, 1, QUOTE_UNIT, &cap, scenario.ctx());
+        // Multicoin pricing needs a pinned hub adapter first.
+        let payouts = fee_policy::create_pinned_payouts_for_testing(&cap, scenario.ctx());
+        policy.bootstrap_quote<QUOTE>(&payouts, 0, 1, QUOTE_UNIT, &cap, scenario.ctx());
         let policy_id = object::id(&policy);
         policy.share_for_testing();
+        payouts.share_payouts_for_testing();
 
         ts::next_tx(scenario, OFFICER);
         let mut registry = ts::take_shared_by_id<Registry>(scenario, registry_id);
@@ -183,6 +186,7 @@ module armature_trading::coin_trading_tests {
 
         trading_ops::execute_cancel_order_coin(
             &mut pool,
+            &policy,
             &custody,
             &mut account,
             &clock,
@@ -241,7 +245,8 @@ module armature_trading::coin_trading_tests {
     #[expected_failure(abort_code = EWrongTradingAccount, location = armature_trading::trading_ops)]
     fun cancel_order_coin_wrong_account_aborts() {
         let mut scenario = ts::begin(OFFICER);
-        let (ou_id, pool_id, _, cap) = start(&mut scenario);
+        let (ou_id, pool_id, policy_id, cap) = start(&mut scenario);
+        let policy = ts::take_shared_by_id<FeePolicy>(&scenario, policy_id);
         let mut pool = ts::take_shared_by_id<Pool<BASE, QUOTE>>(&scenario, pool_id);
         let custody = ts::take_shared<TradingCustody>(&scenario);
         let mut account = ts::take_shared_by_id<TradingAccount>(
@@ -252,6 +257,7 @@ module armature_trading::coin_trading_tests {
 
         trading_ops::execute_cancel_order_coin(
             &mut pool,
+            &policy,
             &custody,
             &mut account,
             &clock,
@@ -264,6 +270,7 @@ module armature_trading::coin_trading_tests {
 
         clock.destroy_for_testing();
         ts::return_shared(pool);
+        ts::return_shared(policy);
         ts::return_shared(custody);
         ts::return_shared(account);
         destroy(cap);
@@ -300,6 +307,7 @@ module armature_trading::coin_trading_tests {
         let retained = maker_fee * pool.get_order(order_id).cancel_retention_bps() / 10_000;
         trading_ops::execute_cancel_order_coin(
             &mut pool,
+            &policy,
             &custody,
             &mut account,
             &clock,
@@ -435,6 +443,7 @@ module armature_trading::coin_trading_tests {
         let order_id = pool.account_open_orders(&account).into_keys()[0];
         trading_ops::execute_cancel_order_coin(
             &mut pool,
+            &policy,
             &custody,
             &mut account,
             &clock,
@@ -515,6 +524,7 @@ module armature_trading::coin_trading_tests {
         );
         trading_ops::execute_cancel_order_coin(
             &mut pool,
+            &policy,
             &custody,
             &mut account,
             &clock,
