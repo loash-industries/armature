@@ -144,7 +144,7 @@ Every state change emits an event, so an indexer can rebuild keyspaces, ACLs, ve
 
 When you bump a pin, bump the matching `*_REV` in [.github/workflows/vault-move-test.yml](../../../.github/workflows/vault-move-test.yml) too.
 
-The package declares only the `live` env (the cycle-8 play server, on testnet until mainnet). The cycle-7 lineage on `testnet_stillness` (`0xf447556abd7a92cc8690d626e1dd85dd40510c4a4dd75dcb5671f88ddfaec87e`, built against the pre-v1 world) stays in `Published.toml` as history; it can't be rebuilt from this source.
+The package declares only the `live` env (the cycle-8 play server, on testnet until mainnet). On `live` it is `@armature/vault-c8-live-v0`, package `0x40ca736918d208c8f57534fbdc7b93bc352dfba7b28a27d15334c83951b2bc7f` with the `OuReceiptVaultRegistry` at `0xcb72b7c01d750c1a1970e61eb7673000d2e0157f6a4eea5e57da1344ca39cc69`, linking `@armature/roles-c8-live-v0` (`0x360218eda287cbcf39325cf7e0c11cfdd316f5903ac91aa32de4688e8a18ae7c`). The cycle-7 lineage on `testnet_stillness` (`0xf447556abd7a92cc8690d626e1dd85dd40510c4a4dd75dcb5671f88ddfaec87e`, built against the pre-v1 world) stays in `Published.toml` as history; it can't be rebuilt from this source.
 
 ## Build & test
 
