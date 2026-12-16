@@ -124,7 +124,9 @@ Every URL is `https://`. `image_url` and `banner_url` may also be `ipfs://<cid>[
 Every field comes from whoever controls the OU's governance, so readers treat the document as untrusted input.
 
 - Accept versions 1 and 2. A document with a higher `version` is read as version 2, ignoring what is not understood.
-- Ignore unknown keys. Drop, field by field, any value that is the wrong type or over its limit; one bad field never rejects the document.
+- Ignore unknown keys. Drop, field by field, any value that is the wrong type; one bad field never rejects the document.
+- Trim text and cut it to its limit. Drop a URL over 2,048 characters. In a list, drop the bad entries, remove duplicates, then keep the first entries up to the limit.
+- Drop `recruiting` when its `status` is missing or unknown (its other fields are dropped one by one), and `contact` when neither a name nor a valid address remains. A `landing` with no `format` is markdown; any other `format` drops it.
 - Drop any URL that is not `https://` (or `ipfs://` where allowed).
 - Drop a social link whose `kind` is unknown or whose host is not on its kind's list in 5.4.
 - Drop `org_types` entries that are not well-formed ids; show a well-formed id missing from the catalogue as unknown rather than hiding it.
