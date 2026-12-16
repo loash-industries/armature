@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/loash-industries/armature/specs/schemas/charter-metadata-v2.schema.json",
+  "title": "Armature charter metadata, version 2",
+  "description": "The JSON document a Charter's metadata_uri points at. Writers publish documents that validate against this schema. Readers are more tolerant: see specs/05_charter.md section 5.3. The social host allowlist (section 5.4) is not expressible here and is checked in code.",
+  "type": "object",
+  "required": ["version"],
+  "properties": {
+    "version": { "const": 2 },
+    "name": { "type": "string", "maxLength": 256 },
+    "description": { "type": "string", "maxLength": 600 },
+    "image_url": {
+      "anyOf": [{ "const": "" }, { "$ref": "#/$defs/imageUrl" }]
+    },
+    "tagline": { "type": "string", "maxLength": 120 },
+    "landing": {
+      "type": "object",
+      "required": ["format", "body"],
+      "properties": {
+        "format": { "const": "markdown" },
+        "body": { "type": "string", "maxLength": 8000 }
+      },
+      "additionalProperties": false
+    },
+    "org_types": {
+      "type": "array",
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,39}$" }
+    },
+    "socials": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "required": ["kind", "url"],
+        "properties": {
+          "kind": {
+            "enum": [
+              "x",
+              "discord",
+              "bluesky",
+              "facebook",
+              "youtube",
+              "twitch",
+              "reddit",
+              "github",
+              "telegram",
+              "instagram"
+            ]
+          },
+          "url": { "$ref": "#/$defs/httpsUrl" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "website_url": { "$ref": "#/$defs/httpsUrl" },
+    "banner_url": { "$ref": "#/$defs/imageUrl" },
+    "recruiting": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["open", "application", "invite_only", "closed"] },
+        "how_to_join": { "type": "string", "maxLength": 600 },
+        "join_url": { "$ref": "#/$defs/httpsUrl" }
+      },
+      "additionalProperties": false
+    },
+    "languages": {
+      "type": "array",
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+      }
+    },
+    "contact": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "character_name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "address": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" }
+      },
+      "additionalProperties": false
+    },
+    "charter_url": { "$ref": "#/$defs/httpsUrl" }
+  },
+  "$defs": {
+    "httpsUrl": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[^\\s]+$"
+    },
+    "imageUrl": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^(https://|ipfs://)[^\\s]+$"
+    }
+  }
+}

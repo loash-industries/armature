@@ -54,7 +54,108 @@ Anyone can read the `Charter` object (standard Sui RPC) and fetch the document a
 
 ## 5. Metadata Document Format
 
-The framework stores the URI and does not parse the document. It typically carries the OU's display fields (description, logo) and, for OUs that want one, a charter text. Recommended structure for the charter text, as structured markdown:
+The framework stores the URI and never parses the document. Everything in it is self-reported display data that the OU's governance approved through `UpdateMetadata`; nothing in it is enforced. Anything that has to be trusted (membership, governance, treasury) is read from chain, never from this document.
+
+The document is a JSON object served over https (or IPFS). Writers publish it as a new file per change, so a proposal that never executes leaves the live document untouched. The machine-readable schema for version 2 is [`schemas/charter-metadata-v2.schema.json`](schemas/charter-metadata-v2.schema.json).
+
+### 5.1 Version 1
+
+Version 1 is what Armature and TriEx's organization creators have written since launch:
+
+```json
+{ "name": "Frontier Haulers", "description": "…", "image_url": "https://…", "version": 1 }
+```
+
+`image_url` may be empty. Older documents may use `image` or `icon` instead of `image_url`, and some omit `version`; readers treat a missing `version` as 1.
+
+### 5.2 Version 2
+
+Version 2 keeps every version 1 field and adds an organization profile. Every new field is optional.
+
+```json
+{
+  "version": 2,
+  "name": "Frontier Haulers",
+  "description": "Short blurb for cards and lists.",
+  "image_url": "https://…/icon.png",
+  "tagline": "Hauling anything, anywhere, on time.",
+  "landing": { "format": "markdown", "body": "## Who We Are\n…" },
+  "org_types": ["logistics", "trading_house"],
+  "socials": [
+    { "kind": "discord", "url": "https://discord.gg/abc123" },
+    { "kind": "x", "url": "https://x.com/haulers" }
+  ],
+  "website_url": "https://haulers.example",
+  "banner_url": "https://…/banner.png",
+  "recruiting": {
+    "status": "open",
+    "how_to_join": "Apply in our Discord.",
+    "join_url": "https://discord.gg/abc123"
+  },
+  "languages": ["en", "de"],
+  "contact": { "character_name": "Ada Lux", "address": "0x…" },
+  "charter_url": "https://haulers.example/charter"
+}
+```
+
+| Field | Type and limit | Meaning |
+|---|---|---|
+| `version` | `2` | Document version. |
+| `name` | string, ≤ 256 | Copy of the on-chain name. The chain's `Charter.name` wins when they differ. |
+| `description` | string, ≤ 600 | Short blurb for cards and lists. |
+| `image_url` | URL, ≤ 2,048, may be empty | Icon. |
+| `tagline` | string, ≤ 120 | One line, shown under the name. |
+| `landing` | `{ format: "markdown", body: string ≤ 8,000 }` | Long-form landing page text. Separate from `description`. |
+| `org_types` | 0 to 3 ids | Play style, from the org type catalogue in the dynamic config registry. The first is the primary type. Ids match `^[a-z][a-z0-9_]{1,39}$`. |
+| `socials` | 0 to 12 `{ kind, url }` | Social links. See 5.4. |
+| `website_url` | URL, ≤ 2,048 | The organization's own site. |
+| `banner_url` | URL, ≤ 2,048 | Cover image for the landing page. |
+| `recruiting` | object | `status` (`open`, `application`, `invite_only` or `closed`), `how_to_join` (string, ≤ 600), `join_url` (URL). |
+| `languages` | 0 to 10 BCP 47 tags | Languages the organization plays in, for example `en`, `pt-BR`. |
+| `contact` | object | `character_name` (string, ≤ 64) and/or `address` (Sui address, `0x` + 64 hex): who to talk to for diplomacy. |
+| `charter_url` | URL, ≤ 2,048 | The organization's rules or constitution (see 5.5). Separate from `landing`, which is a pitch. |
+
+Every URL is `https://`. `image_url` and `banner_url` may also be `ipfs://<cid>[/path]`, which readers fetch through a gateway; writers may store the gateway URL instead.
+
+`org_types` and `landing` describe a whole organization and are shown only for a root OU's charter. A SubOU's charter may carry the other fields; readers fall back to the root's socials and icon when a SubOU has none.
+
+### 5.3 Rules for Readers
+
+Every field comes from whoever controls the OU's governance, so readers treat the document as untrusted input.
+
+- Accept versions 1 and 2. A document with a higher `version` is read as version 2, ignoring what is not understood.
+- Ignore unknown keys. Drop, field by field, any value that is the wrong type or over its limit; one bad field never rejects the document.
+- Drop any URL that is not `https://` (or `ipfs://` where allowed).
+- Drop a social link whose `kind` is unknown or whose host is not on its kind's list in 5.4.
+- Drop `org_types` entries that are not well-formed ids; show a well-formed id missing from the catalogue as unknown rather than hiding it.
+- Render `landing.body` as CommonMark without raw HTML. Links and images must be `https://`. No scripts, iframes or embeds.
+- Open every outbound link with `rel="noopener noreferrer nofollow ugc"` and show its real host.
+- Cap the bytes read: a document over 64 KiB is rejected.
+
+### 5.4 Social Link Kinds
+
+A social link's URL must be served from one of its kind's hosts, or a subdomain of one. This list is a security check (a link labelled Discord must lead to Discord), so it lives in reader and writer code, not in configuration.
+
+| `kind` | Hosts |
+|---|---|
+| `x` | `x.com`, `twitter.com` |
+| `discord` | `discord.gg`, `discord.com` |
+| `bluesky` | `bsky.app` |
+| `facebook` | `facebook.com`, `fb.com` |
+| `youtube` | `youtube.com`, `youtu.be` |
+| `twitch` | `twitch.tv` |
+| `reddit` | `reddit.com` |
+| `github` | `github.com` |
+| `telegram` | `t.me`, `telegram.me` |
+| `instagram` | `instagram.com` |
+
+Adding a kind is a change to this table and to every reader; until a reader knows it, it drops those links.
+
+### 5.5 Rules for Writers
+
+- Write `"version": 2` and only the fields in 5.2. Apply the reader rules before publishing, so nothing a reader would drop gets published.
+- Edits merge: read the current document, change only the edited fields, keep every other field (including keys the writer does not know), and publish the result as a new file. If the current document cannot be read, refuse the edit rather than publish a partial document.
+- The charter text an OU adopts as its constitution belongs at `charter_url`. Recommended structure, as structured markdown:
 
 ```markdown
 # [OU Name] Charter
@@ -91,8 +192,6 @@ Ratified: [date]
  Asset distribution upon dissolution.
  Successor designation.]
 ```
-
-Structured markdown is human-readable, parseable by UIs, diff-friendly for review, and extensible.
 
 ## 6. Integration with OU Lifecycle
 
