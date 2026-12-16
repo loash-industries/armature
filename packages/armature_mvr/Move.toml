@@ -12,7 +12,12 @@ package_info = { git = "https://github.com/MystenLabs/mvr.git", subdir = "packag
 [environments]
 # The release team runs on the PTU framework. See docs/armature-mvr.md.
 ptu = "4c78adac"
+# Live world (world-contracts env live): the cycle-8 play server on testnet (c8-live).
+live = "4c78adac"
 
 # package_info's Move.lock records its address under `testnet`, not `ptu`.
 [dep-replacements.ptu]
+package_info = { git = "https://github.com/MystenLabs/mvr.git", subdir = "packages/package_info", rev = "8f914d05009664c6ea26791e4005cc5539a62e6a", use-environment = "testnet" }
+
+[dep-replacements.live]
 package_info = { git = "https://github.com/MystenLabs/mvr.git", subdir = "packages/package_info", rev = "8f914d05009664c6ea26791e4005cc5539a62e6a", use-environment = "testnet" }

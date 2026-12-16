@@ -84,6 +84,24 @@
       "linked": {},
       "releasedAt": "2026-12-15T14:36:55Z",
       "history": []
+    },
+    "armature_mvr": {
+      "autoPropose": false,
+      "originalId": "0x7f4e3386b9b1d9f4d918153e85570d863dcd26a868b01ea2c1d5ce2567315d3c",
+      "publishedAt": "0x7f4e3386b9b1d9f4d918153e85570d863dcd26a868b01ea2c1d5ce2567315d3c",
+      "upgradeCap": "0xc2a6b39994d4e7324fcb5097ed37bfa8c862dba15e21def899d1f4abb6ae0f8d",
+      "version": 1,
+      "toolchain": "1.86.0",
+      "sourceCommit": "672b5b43c7f5b167f096e70d802c5cb846aa144e",
+      "digest": "Wr4zdJ2ty8qzchVGD2f3sygfAoMWiZoGhoR8CViXmeN",
+      "txDigest": "Wr4zdJ2ty8qzchVGD2f3sygfAoMWiZoGhoR8CViXmeN",
+      "sourceHash": "7ade1aa39bf024243a680d036aef3e57143686dbeb9f7d17158bcaa219035247",
+      "linked": {
+        "armature_staking": 1,
+        "armature_framework": 1
+      },
+      "releasedAt": "2026-12-16T00:05:13Z",
+      "history": []
     }
   },
   "sharedObjects": {
