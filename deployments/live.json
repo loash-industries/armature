@@ -102,11 +102,54 @@
       },
       "releasedAt": "2026-12-16T00:05:13Z",
       "history": []
+    },
+    "roles": {
+      "autoPropose": false,
+      "path": "packages/primitives/roles",
+      "originalId": "0x360218eda287cbcf39325cf7e0c11cfdd316f5903ac91aa32de4688e8a18ae7c",
+      "publishedAt": "0x360218eda287cbcf39325cf7e0c11cfdd316f5903ac91aa32de4688e8a18ae7c",
+      "upgradeCap": "0xd17ad2cc228994b0078a0598fe4cf63c133bee2964df46d5aaefc65624fbec42",
+      "version": 1,
+      "toolchain": "1.86.0",
+      "sourceCommit": "802262fff6fed099368480f2014b1cd28d8f62a3",
+      "digest": "DtWLHFoviDnkrHV1gHudDRhKcYSnUZ6X386MpQu9FKJ6",
+      "txDigest": "DtWLHFoviDnkrHV1gHudDRhKcYSnUZ6X386MpQu9FKJ6",
+      "sourceHash": "cda64001c4a4a0fe3eb763e49542a3af6a98505d7528512c22a9cda3836bfe21",
+      "linked": {
+        "armature_staking": 1,
+        "armature_framework": 1
+      },
+      "history": []
+    },
+    "armature_vault": {
+      "autoPropose": false,
+      "path": "packages/composites/armature_vault",
+      "originalId": "0x40ca736918d208c8f57534fbdc7b93bc352dfba7b28a27d15334c83951b2bc7f",
+      "publishedAt": "0x40ca736918d208c8f57534fbdc7b93bc352dfba7b28a27d15334c83951b2bc7f",
+      "upgradeCap": "0xc1ab56bea1bdbd065bf01499e747d20f7725193f984f87b99388b578df451b8e",
+      "version": 1,
+      "toolchain": "1.86.0",
+      "sourceCommit": "802262fff6fed099368480f2014b1cd28d8f62a3",
+      "digest": "FM1cN2vHDDiBPqMumjEmMX1hcNbHKuj6mioBaZ48bkib",
+      "txDigest": "FM1cN2vHDDiBPqMumjEmMX1hcNbHKuj6mioBaZ48bkib",
+      "sourceHash": "75b647dc7c1dc582def80833b496af9afd274efd99a3447b3e1ab51ee3158750",
+      "linked": {
+        "armature_staking": 1,
+        "armature_framework": 1,
+        "roles": 1
+      },
+      "history": [],
+      "external": {
+        "multicoin": "0x40a757c36e3c5d1376423c519c7de7d7c48ce9bbd7c8410902c34e8b500d4d73",
+        "warehouse_receipts": "0x32580de1f0773735e5a687b81abb0b830f08769dd4e9c23d4b2b92227d158d6e",
+        "world": "world-contracts 0e7d048 live: core 0x6939\u20263c68, inventory 0x08f6\u2026a53d, power 0x83d8\u2026c72f, variant 0x36c5\u2026fc4f"
+      }
     }
   },
   "sharedObjects": {
     "stakingRegistry": "0xfadf4c08a29b1b9c520f48fb5f856f557bf31e1869e54f4885bbeb2ffae71a34",
-    "armntCurrency": "0x01b224e75ded9fed8fbdae78889deaf1dcbd6ae20d1ba3ff20b00addbe981a3b"
+    "armntCurrency": "0x01b224e75ded9fed8fbdae78889deaf1dcbd6ae20d1ba3ff20b00addbe981a3b",
+    "ouReceiptVaultRegistry": "0xcb72b7c01d750c1a1970e61eb7673000d2e0157f6a4eea5e57da1344ca39cc69"
   },
   "publisher": "0xe788b6ce6a6d972a6cf1fdc30f508de6ab76ccdd182c3f3de7d6663c4243aeab",
   "mvr": {
@@ -115,6 +158,20 @@
       "packageInfo": "0x662314f8b7e1c9a2a38f323d89be1b15fea3d65487af10699bcfa05bb2524ccb",
       "packageInfoDigest": "4q41KR7B2UikGYJxcJ48DLJ3rzL5WmLrX398Pj8Tnupk",
       "appCap": "0x20ed1ea26e73c05c1d2ef085eceedb6bcfdc937aaa2a8705d5b7c4daf0e0d4b5"
+    },
+    "roles": {
+      "name": "@armature/roles-c8-live-v0",
+      "packageInfo": "0xc9e41bdfaf669fb142f03c26faa8be211ed1b0974f532899badddf5aba10e3ed",
+      "packageInfoDigest": "2Cp9iyxHAr4QPSVPucWNz6dAvzXJmAd3xK9QdJ5THauQ",
+      "appCap": "0x261f0f58af07245b335227ef2e537924a44282300b6c5d8454a29482f7ec83f0",
+      "registerTx": "7MUHKfmpkeCuzyrMYTbpxm68S8zU3nLNk5xFh3vbvuXn (mainnet)"
+    },
+    "armature_vault": {
+      "name": "@armature/vault-c8-live-v0",
+      "packageInfo": "0x4e85a2df600c4d8dc65049eeaf6ef638961b5bd2edffe5467ab137e5c2830382",
+      "packageInfoDigest": "2Cp9iyxHAr4QPSVPucWNz6dAvzXJmAd3xK9QdJ5THauQ",
+      "appCap": "0xdff57f71979f337ec8d7ea9c706d9a4fe10d5fc09b0830e739ca1142f700a02d",
+      "registerTx": "7MUHKfmpkeCuzyrMYTbpxm68S8zU3nLNk5xFh3vbvuXn (mainnet)"
     }
   }
 }

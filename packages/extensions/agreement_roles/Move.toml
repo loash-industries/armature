@@ -12,11 +12,11 @@ edition = "2024"
 # end-to-end tests with hauling agreements live in
 # packages/integration/hauling_claim_tests.
 #
-# armature is pinned to the same revision as armature_vault (testnet_stillness).
+# armature is the framework in this repo, the same one roles uses.
 [dependencies]
 agreements = { local = "../../primitives/agreements" }
 roles = { local = "../../primitives/roles" }
-armature = { git = "https://github.com/loash-industries/armature.git", subdir = "packages/armature_framework", rev = "cf027e9d518969d8f30c71d6264e2b927db2e32b" }
+armature = { local = "../../armature_framework" }
 
 [environments]
 testnet_stillness = "4c78adac"

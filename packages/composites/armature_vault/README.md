@@ -26,11 +26,11 @@ Until Cycle 8 the vault shipped its own copy as `armature_vault::acl`. Cycle 8's
 
 ## `armature_vault::ou_receipt_vault`
 
-Players mint `multicoin::Balance` receipts with the warehouse_receipts package, which turns items in an EVE `StorageUnit` into fungible bearer tokens, then deposit them here.
+Players mint `multicoin::Balance` receipts with the warehouse_receipts package, which turns items in an EVE storage unit (a world v1 `Entity`) into fungible bearer tokens, then deposit them here.
 
 ### Lifecycle
 
-1. **`initialize_ou_vault`**: a board member of `registrant_org` creates a vault for one Storage Unit. They pass the SSU's warehouse_receipts `VaultConfig`, and the vault accepts only receipts from the collection that config binds to the SSU. They also pass an **anchor** OU (`anchor_org`, see below), which is always on `Edit`, and the starting principals for each role; any list may be empty. The SSU owner doesn't need to sign.
+1. **`initialize_ou_vault`**: a board member of `registrant_org` creates a vault for one Storage Unit. They pass the SSU's warehouse_receipts `VaultConfig`: the vault takes both the SSU (the config's `entity_id`) and the collection from it, and accepts only receipts from that collection. They also pass an **anchor** OU (`anchor_org`, see below), which is always on `Edit`, and the starting principals for each role; any list may be empty. The SSU owner doesn't need to sign.
 2. **`deposit_receipt`**: a `Deposit` holder adds a receipt from the vault's collection. Balances are kept per `asset_id` in dynamic object fields. Zero-value receipts are rejected.
 3. **`withdraw_receipt`**: a `Withdraw` holder takes an amount of one `asset_id` and receives it as a `Balance`.
 4. **`deinitialize_ou_vault`**: once every balance is drained, the anchor's board (acting as the anchor OU) frees the registry slot and clears the ACL, the anchor included. Shared objects can't be deleted, so the vault stays on-chain, but no one can satisfy any role on it and `lookup` no longer finds it.
@@ -132,27 +132,28 @@ Seal can't take back a key a reader already has. So each `Read` grant or revoke 
 
 Every state change emits an event, so an indexer can rebuild keyspaces, ACLs, versions and entries without reading objects. See [docs/keyspace-indexing.md](../../../docs/keyspace-indexing.md).
 
-## Dependency pins
+## Dependencies
 
-| Dependency | Rev | Why |
+| Dependency | Source | Why |
 |---|---|---|
-| armature | `cf027e9` | Cycle 8, armature `cycle-8`. Provides `armature::ou::OU`. |
-| world | `d33ff23` | The rev warehouse-receipts uses, so `StorageUnit` is the same type. |
-| multicoin | `2772c26` | The rev warehouse-receipts uses, so a deposited `Balance` is the same on-chain type. `override = true`. |
-| warehouse_receipts | `212be7c` | warehouse-receipts `main`. Provides `VaultConfig`. |
+| armature | local `packages/armature_framework` | Provides `armature::ou::OU`. Links the framework's record for the build env. |
+| roles | local `packages/primitives/roles` | Provides `roles::acl::Principal`. |
+| multicoin | trinary-exchange `e039a40` `packages/multicoin` | The commit recording the c8-live publish, so a deposited `Balance` is the type warehouse_receipts mints. |
+| warehouse_receipts | trinary-exchange `e039a40` `packages/warehouse_receipts` | Provides `VaultConfig`, bound to one world entity. |
+| core, inventory, power | world-contracts `0e7d048` | world v1, the rev warehouse_receipts pins. Only the init tests use them directly. |
 
 When you bump a pin, bump the matching `*_REV` in [.github/workflows/vault-move-test.yml](../../../.github/workflows/vault-move-test.yml) too.
 
-Published to `testnet_stillness` at `0xf447556abd7a92cc8690d626e1dd85dd40510c4a4dd75dcb5671f88ddfaec87e` (version 1). Moving to `roles` changes the `Principal` type, so it ships as a fresh publish at a cycle rollover rather than an upgrade.
+The package declares only the `live` env (the cycle-8 play server, on testnet until mainnet). On `live` it is `@armature/vault-c8-live-v0`, package `0x40ca736918d208c8f57534fbdc7b93bc352dfba7b28a27d15334c83951b2bc7f` with the `OuReceiptVaultRegistry` at `0xcb72b7c01d750c1a1970e61eb7673000d2e0157f6a4eea5e57da1344ca39cc69`, linking `@armature/roles-c8-live-v0` (`0x360218eda287cbcf39325cf7e0c11cfdd316f5903ac91aa32de4688e8a18ae7c`). The cycle-7 lineage on `testnet_stillness` (`0xf447556abd7a92cc8690d626e1dd85dd40510c4a4dd75dcb5671f88ddfaec87e`, built against the pre-v1 world) stays in `Published.toml` as history; it can't be rebuilt from this source.
 
 ## Build & test
 
 ```bash
 cd packages/composites/armature_vault
-sui move build --build-env testnet_stillness
-sui move test  --build-env testnet_stillness
+sui move build --build-env live
+sui move test  --build-env live
 ```
 
 - `tests/ou_receipt_vault_tests.move`: ACL, deposit, withdraw, registry and deinit paths, on vaults built with `new_for_testing`.
-- `tests/ou_receipt_vault_init_tests.move`: `initialize_ou_vault` against a real `StorageUnit` and `VaultConfig`.
+- `tests/ou_receipt_vault_init_tests.move`: `initialize_ou_vault` against a real world v1 storage unit and its `VaultConfig`.
 - `tests/keyspace_tests.move`: keyspace roles, versions and entries.

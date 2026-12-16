@@ -36,9 +36,9 @@ The `Principal` enum, its variants and their order are identical to the copy the
 - `satisfies_directly`,
 - `peel_principal`.
 
-## Dependency pin
+## Dependency
 
-`armature` is pinned to `cf027e9` (Cycle 8, armature `cycle-8`), the same revision armature_vault and agreement_roles use, so `armature::ou::OU` is one type across the repo.
+`armature` is the framework in this repo (local path), as in armature_vault and agreement_roles, so `armature::ou::OU` is one type across the repo. Each env links that env's framework record: `live` links the c8-live framework.
 
 ## Build & test
 
