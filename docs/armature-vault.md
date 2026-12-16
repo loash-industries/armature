@@ -40,7 +40,7 @@ integration tests:
 |---|---|---|
 | [`primitives/roles`](../packages/primitives/roles) | armature | The shared `Principal` (player, machine or OU board member) for role-gated packages. `agreement_roles` uses it now; `armature_vault` moves to it at its next fresh publish |
 | [`primitives/agreements`](../packages/primitives/agreements) | multicoin | What every agreement type shares: requests and requirements (how extensions gate an action), `Spec` (an exact multicoin amount) and `payout` (sending a balance, or splitting it by bps) |
-| [`composites/armature_vault`](../packages/composites/armature_vault) | armature, world, multicoin, warehouse_receipts | The OU-gated receipt vault and keyspace described below |
+| [`composites/armature_vault`](../packages/composites/armature_vault) | armature, roles, multicoin, warehouse_receipts (world v1 through it) | The OU-gated receipt vault and keyspace described below |
 | [`composites/hauling_agreements`](../packages/composites/hauling_agreements) | agreements, multicoin | Collateralized hauling agreements with optional accept rules and observers ([design](agreements/design.md), [user paths](agreements/user-paths.md)) |
 | [`extensions/agreement_roles`](../packages/extensions/agreement_roles) | agreements, roles, armature | A claim gate that limits an agreement action to a list of principals: one player (a reservation), machine keys, or an OU's board |
 | [`integration/hauling_claim_tests`](../packages/integration/hauling_claim_tests) | agreements, roles, hauling_agreements, agreement_roles, armature, multicoin | Unpublished. End-to-end tests of the claim gate on hauling agreements |
@@ -117,20 +117,21 @@ the anchor exists (ARMATURE-43).
 - `roles` (local, `packages/primitives/roles`) — the caller identity
   (`roles::acl::Principal`). The vault shipped its own `armature_vault::acl` copy
   through Cycle 7 and switched at the Cycle 8 fresh publish.
-- `armature` (framework) pinned to `cf027e9` (Cycle 8, armature `cycle-8`) — OU identity
+- `armature` (framework, local `packages/armature_framework`) — OU identity
   (`armature::ou::OU`) / `is_governance_member`.
-- `world` pinned to `d33ff23` — same rev warehouse-receipts uses, so `StorageUnit`
-  / `Character` types match.
-- `multicoin` pinned to `2772c26` (`override = true`) — same rev as warehouse-receipts,
-  so `multicoin::Balance` receipts are the same on-chain type across the deposit
-  boundary. armature itself no longer depends on multicoin.
-- `warehouse_receipts` pinned to `212be7c` (warehouse-receipts `main`).
+- `multicoin` and `warehouse_receipts` from trinary-exchange `e039a40`, the commit
+  that records their c8-live publish, so `multicoin::Balance` receipts are the same
+  on-chain type across the deposit boundary.
+- world v1 (`core`, `inventory`, `power`) at world-contracts `0e7d048`, the rev
+  warehouse_receipts pins. A storage unit is a world `Entity`; the vault reads its
+  id from the warehouse_receipts `VaultConfig`.
 
-**Target env:** `testnet_stillness`.
+**Target env:** `live` (armature_vault). The other tiered packages still declare
+`testnet_stillness`; roles also declares `live`.
 
 ```
 cd packages/<tier>/<package>
-sui move build --build-env testnet_stillness
+sui move build --build-env testnet_stillness   # armature_vault: --build-env live
 sui move test  --build-env testnet_stillness
 ```
 

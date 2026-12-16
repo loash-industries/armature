@@ -67,6 +67,8 @@ module armature_vault::keyspace_anchor_tests {
             ou_id,
             object::id_from_address(@0x9998),
         );
+        // A Migrating OU accepts only TransferAssets, so the framework requires it.
+        org.enable_transfer_assets_for_testing();
         org.set_migrating(successor, &req);
         proposal::consume_execution_request_for_testing(req);
         ts::return_shared(org);

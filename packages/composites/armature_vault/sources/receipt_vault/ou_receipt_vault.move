@@ -66,17 +66,20 @@
 /// (`treasury_vault::deposit` is permissionless) so destruction waits for a
 /// `TransferAssets` that runs after the rotation.
 ///
-/// The `multicoin` and `world` types used here MUST resolve to the same on-chain
-/// packages as the warehouse_receipts package the receipts are minted from
-/// (multicoin `2772c26`, world `d33ff23`) — otherwise the `Balance` / `StorageUnit`
-/// types diverge and receipts cannot be deposited.
+/// The `multicoin` and `warehouse_receipts` types used here MUST resolve to the
+/// same on-chain packages the receipts are minted from (the trinary-exchange
+/// c8-live publish) — otherwise the `Balance` / `VaultConfig` types diverge and
+/// receipts cannot be deposited.
+///
+/// Since Cycle 8 (world v1) a storage unit is a world `Entity`, and
+/// `storage_unit_id` throughout this module is that entity's id, read from the
+/// warehouse_receipts `VaultConfig` bound to it.
 module armature_vault::ou_receipt_vault {
     use armature::ou::OU;
     use multicoin::multicoin::Balance;
     use roles::acl::{Self as acl, Principal};
     use sui::{dynamic_object_field as dof, event, table::{Self, Table}, vec_map::{Self, VecMap}};
     use warehouse_receipts::vault::VaultConfig;
-    use world::storage_unit::StorageUnit;
 
     // === Roles ===
 
@@ -121,8 +124,8 @@ module armature_vault::ou_receipt_vault {
         b"Vault holds at least one non-empty asset balance — drain before deinit";
     #[error(code = 9)]
     const EVaultRegistryMismatch: vector<u8> = b"Registry slot does not point at this vault";
-    #[error(code = 10)]
-    const EStorageUnitMismatch: vector<u8> = b"VaultConfig does not bind the passed StorageUnit";
+    // Code 10 (EStorageUnitMismatch) is retired: since Cycle 8 the storage unit is
+    // read from the VaultConfig, so there is no separate StorageUnit to mismatch.
     // Code 11 (EEmptyEditPrincipals) is retired: the anchor is always on `Edit`.
     #[error(code = 12)]
     const EAnchorNotRevocable: vector<u8> =
@@ -296,7 +299,7 @@ module armature_vault::ou_receipt_vault {
 
     // === Public: lifecycle ===
 
-    /// Initialize a vault on a given StorageUnit.
+    /// Initialize a vault on the storage unit (world entity) `vault_config` is bound to.
     ///
     /// The caller must be a board member of `registrant_org`. `registrant_org` is
     /// used only as the registry key and for caller authorization — it is NOT
@@ -324,19 +327,18 @@ module armature_vault::ou_receipt_vault {
     /// Reverts if a vault for this (SSU, registrant_org, anchor_org) already exists.
     ///
     /// F1 (#3): `vault_config` is the `warehouse_receipts::vault::VaultConfig` for
-    /// this SSU. It is the on-chain authoritative record that a specific
-    /// `Collection` was created for a specific `StorageUnit`. We assert the SSU
-    /// binding (`EStorageUnitMismatch`) and derive `collection_id` from the
-    /// config, closing the prior gap where a caller could supply a raw
-    /// `collection_id: ID` that didn't match the SSU and permanently misconfigure
-    /// the vault.
+    /// the SSU. It is the on-chain authoritative record that a specific
+    /// `Collection` was created for a specific world entity: warehouse_receipts
+    /// derives exactly one config per entity and only it can create one. Both
+    /// `storage_unit_id` (the config's `entity_id`) and `collection_id` come from
+    /// the config, so a caller cannot pair a collection with the wrong SSU and
+    /// permanently misconfigure the vault.
     ///
-    /// No `OwnerCap<StorageUnit>` is required: any board member of `registrant_org`
-    /// may call this, so the SSU owner and the OU board member can be different
-    /// accounts.
+    /// No owner `AccessCap` for the SSU is required: any board member of
+    /// `registrant_org` may call this, so the SSU owner and the OU board member
+    /// can be different accounts.
     public fun initialize_ou_vault(
         registry: &mut OuReceiptVaultRegistry,
-        storage_unit: &StorageUnit,
         registrant_org: &OU,
         anchor_org: &OU,
         vault_config: &VaultConfig,
@@ -347,9 +349,8 @@ module armature_vault::ou_receipt_vault {
     ) {
         assert!(registrant_org.is_governance_member(ctx.sender()), ENotAuthorized);
 
-        let storage_unit_id = object::id(storage_unit);
-        // F1: the VaultConfig's bound SSU must match the passed StorageUnit.
-        assert!(vault_config.storage_unit_id() == storage_unit_id, EStorageUnitMismatch);
+        // F1: the SSU and the collection both come from the VaultConfig.
+        let storage_unit_id = vault_config.entity_id();
         let collection_id = vault_config.collection_id();
 
         let registrant_ou_id = registrant_org.id();

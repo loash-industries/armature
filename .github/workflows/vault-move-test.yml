@@ -2,8 +2,8 @@ name: Vault and agreements packages
 
 # Builds and tests the tiered packages under packages/{primitives,composites,
 # extensions,integration} (moved here from Algorithmic-Warfare/armature-vault).
-# They pin armature by git rev, not by local path, so framework changes don't
-# affect them and this workflow only runs when they change. The flat
+# They take armature by local path, so this workflow also runs when the
+# framework (or staking, which it depends on) changes. The flat
 # packages/armature_* packages are covered by pr.yml.
 
 # Trigger note: this workflow uses `pull_request` (NOT `pull_request_target`).
@@ -19,6 +19,9 @@ on:
       - 'packages/composites/**'
       - 'packages/extensions/**'
       - 'packages/integration/**'
+      - 'packages/armature_framework/**'
+      - 'packages/armature_staking/**'
+      - '.sui-version'
       - '.github/workflows/vault-move-test.yml'
   pull_request:
     paths:
@@ -26,6 +29,9 @@ on:
       - 'packages/composites/**'
       - 'packages/extensions/**'
       - 'packages/integration/**'
+      - 'packages/armature_framework/**'
+      - 'packages/armature_staking/**'
+      - '.sui-version'
       - '.github/workflows/vault-move-test.yml'
 
 permissions:
@@ -37,11 +43,15 @@ concurrency:
 
 # Pinned dependency revs, shared by every package. Keep in sync with the
 # packages' Move.toml files: when you bump a pin there, bump it here too.
+# armature is a local path, so it has no pin.
+#   MULTICOIN_REV: Algorithmic-Warfare/multicoin, for the agreements stack.
+#   TRIEX_REV:     loash-industries/trinary-exchange, where armature_vault takes
+#                  multicoin and warehouse_receipts (their c8-live records).
+#   WORLD_REV:     evefrontier/world-contracts (v1), as warehouse_receipts pins it.
 env:
-  ARMATURE_REV: "cf027e9d518969d8f30c71d6264e2b927db2e32b"
   MULTICOIN_REV: "2772c26d24c02671726d39f167b8f772777875d9"
-  WORLD_REV: "d33ff232bd3878e8f9ad0721e18564b21facc925"
-  WAREHOUSE_RECEIPTS_REV: "212be7c5ee1ee8bca55305e86e1ae549df78c279"
+  TRIEX_REV: "e039a40887043a2e62762abc454c27ebe71cb3e6"
+  WORLD_REV: "0e7d048fb1e0d8ab1ac243809005a6dbc879dafd"
 
 jobs:
   # The move-test matrix is listed by hand so each package's pins and allowed
@@ -78,7 +88,9 @@ jobs:
       # from its Move.toml, so it can't drift from the path.
       #   path:  the package directory under packages/
       #          ({primitives,composites,extensions,integration}/<pkg>)
-      #   pins:  which shared revs its Move.lock must carry
+      #   env:   the build env (armature_vault declares only `live`)
+      #   pins:  which shared revs its Move.lock must carry (names map to
+      #          <NAME>_REV above)
       #   deps:  the only direct dependencies it may have. This keeps the
       #          dependency boundaries explicit: hauling_agreements must never
       #          gain anything beyond multicoin and the agreements primitive,
@@ -89,22 +101,28 @@ jobs:
       matrix:
         include:
           - path: composites/armature_vault
-            pins: armature multicoin world warehouse_receipts
-            deps: armature multicoin roles std sui warehouse_receipts world
+            env: live
+            pins: triex world
+            deps: armature core inventory multicoin power roles std sui warehouse_receipts
           - path: primitives/roles
-            pins: armature
+            env: testnet
+            pins: ""
             deps: armature std sui
           - path: primitives/agreements
+            env: testnet
             pins: multicoin
             deps: multicoin std sui
           - path: composites/hauling_agreements
+            env: testnet
             pins: multicoin
             deps: agreements multicoin std sui
           - path: extensions/agreement_roles
-            pins: armature multicoin
+            env: testnet
+            pins: multicoin
             deps: agreements armature roles std sui
           - path: integration/hauling_claim_tests
-            pins: armature multicoin
+            env: testnet
+            pins: multicoin
             deps: agreement_roles agreements armature hauling_agreements multicoin roles std sui
     defaults:
       run:
@@ -112,15 +130,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Sui CLI version. To bump: pick a mainnet-vX.Y.Z tag from
-      # https://github.com/MystenLabs/sui/releases and update SUI_VERSION below.
-      # Keep this within one minor of the local toolchain used to author/test
-      # the package (currently sui 1.72.x).
+      # Sui CLI version: .sui-version, the toolchain pr.yml, release.yml and
+      # signer-api build with.
       - name: Resolve Sui release info
         id: sui
+        working-directory: .
         run: |
           set -euo pipefail
-          SUI_VERSION="mainnet-v1.72.5"
+          SUI_VERSION=$(tr -d '[:space:]' < .sui-version)
           ARCH="$(uname -m)"
           case "$ARCH" in
             x86_64) SUI_ARCH=x86_64 ;;
@@ -172,9 +189,10 @@ jobs:
             move-${{ runner.os }}-${{ steps.sui.outputs.version }}-${{ matrix.path }}-
             move-${{ runner.os }}-${{ steps.sui.outputs.version }}-
 
-      # --build-env note: each package's Move.toml declares `testnet_stillness`
-      # (publish target). CI builds under `testnet`, the lowest-common-
-      # denominator env that resolves all transitive deps.
+      # --build-env note: matrix.env. armature_vault builds under `live`, the
+      # env its dependencies record their c8-live publish under. The others
+      # declare `testnet_stillness` and build under `testnet`, the
+      # lowest-common-denominator env that resolves all transitive deps.
       #
       # `sui move build` is run explicitly before `sui move test` because the
       # `test` subcommand does NOT regenerate Move.lock when it's missing
@@ -184,19 +202,18 @@ jobs:
       # would fail with "Move.lock: No such file or directory" (which is
       # exactly how the prior version of this workflow failed at PR #12).
       - name: sui move build
-        run: sui move build --build-env testnet
+        run: sui move build --build-env ${{ matrix.env }}
 
       - name: sui move test
-        run: sui move test --build-env testnet
+        run: sui move test --build-env ${{ matrix.env }}
 
       # Issue #9: lockfile dep-rev guard (root pin presence + transitive-link audit).
       #
       # What this enforces, per package:
       #   1. Every shared rev the package depends on (matrix.pins) appears as a
-      #      pinned source in its Move.lock. For armature_vault this is the
-      #      original guard: if `override = true` is dropped on multicoin or the
-      #      top-level world pin is removed, those deps reroute and the check
-      #      fails.
+      #      pinned source in its Move.lock. For armature_vault this checks that
+      #      multicoin and warehouse_receipts come from trinary-exchange at
+      #      TRIEX_REV and world from WORLD_REV.
       #   2. The package's direct dependencies are exactly within matrix.deps.
       #
       # What this DOES NOT enforce (intentionally surfaced, not failed):
@@ -235,7 +252,7 @@ jobs:
             if grep -qE "source = \{[^}]*rev = \"$rev\"" Move.lock; then
               echo "ok   $name pinned at $rev"
             else
-              echo "FAIL $name expected $rev — no [pinned.testnet.*] source line carries it"
+              echo "FAIL $name expected $rev — no pinned source line carries it"
               fail=1
             fi
           done
@@ -245,10 +262,8 @@ jobs:
             echo "::error::Move.lock dep-rev drift detected. Either:"
             echo "  - You intentionally bumped a pin in Move.toml — update the"
             echo "    *_REV values at the top of this workflow to match."
-            echo "  - You dropped \`override = true\` on multicoin or removed the"
-            echo "    top-level world pin — restore the override so transitive"
-            echo "    deps don't shadow our chosen rev for the root package."
-            echo "  - A transitive dep changed and our override no longer fires."
+            echo "  - A dependency now resolves through another source (a"
+            echo "    different repo or rev) — restore the pin in Move.toml."
             exit 1
           fi
 
@@ -262,9 +277,9 @@ jobs:
             echo "::error::no package name in $(pwd)/Move.toml"
             exit 1
           fi
-          line=$(grep -A4 "^\[pinned\.testnet\.$NAME\]" Move.lock | grep '^deps = ' || true)
+          line=$(grep -A4 "^\[pinned\.${{ matrix.env }}\.$NAME\]" Move.lock | grep '^deps = ' || true)
           if [ -z "$line" ]; then
-            echo "::error::no [pinned.testnet.$NAME] deps line in Move.lock"
+            echo "::error::no [pinned.${{ matrix.env }}.$NAME] deps line in Move.lock"
             exit 1
           fi
           echo "$NAME → $line"
@@ -288,7 +303,7 @@ jobs:
           echo "Transitive dep mapping in Move.lock (informational — does not fail):"
           echo ""
           for pkg in armature_vault warehouse_receipts armature; do
-            line=$(grep -A4 "^\[pinned\.testnet\.$pkg\]" Move.lock | grep '^deps = ' || true)
+            line=$(grep -A4 "^\[pinned\.${{ matrix.env }}\.$pkg\]" Move.lock | grep '^deps = ' || true)
             if [ -n "$line" ]; then
               echo "  $pkg → $line"
             else
@@ -296,7 +311,5 @@ jobs:
             fi
           done
           echo ""
-          echo "Note: armature has no multicoin dependency since Cycle 7; only warehouse_receipts"
-          echo "      links multicoin, and our override unifies it on rev 2772c26."
-          echo "      Whether this affects runtime type identity at the deposit boundary is being"
-          echo "      tracked separately."
+          echo "Note: multicoin and warehouse_receipts both come from trinary-exchange at TRIEX_REV,"
+          echo "      so multicoin::Balance is the type the c8-live warehouse_receipts mints."
