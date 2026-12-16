@@ -16,7 +16,7 @@ These specs began as the hackathon design (March 2026) and have been updated to 
 | 02 | [Demo Flows](02_demo_flows.md) | **Three Testnet demos** — step-by-step scenarios with PTBs and mockups | Current API; gate/SSU contracts mocked |
 | 03 | [Core Spec](03_core_spec.md) | Objects, packages, Board governance, proposal lifecycle and execution paths, permissions, type registry, invariants, events | Current |
 | 04 | [SubOU Hierarchy](04_subou_hierarchy.md) | SubOUControl, controller operations, delegation, reclaim, spinout | Current |
-| 05 | [Charter](05_charter.md) | Charter object and `UpdateMetadata`; planned Walrus-backed amendments | Part A current, Part B planned |
+| 05 | [Charter](05_charter.md) | Charter object, `UpdateMetadata`, metadata document v2; planned Walrus-backed amendments | Part A current, Part B planned |
 | 06 | [Data Layer](06_data_layer.md) | How the UI reads state: indexer, direct RPC, event polling | Current |
 | 06 | [Security](06_security.md) | Threat model, resolved threats, accepted risks | Current |
 | 07 | [Roadmap](07_roadmap.md) | Phases, what shipped, what's next | Current |
