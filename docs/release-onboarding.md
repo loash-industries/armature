@@ -49,7 +49,7 @@ From here on the cap only moves through votes. Check the vault holds it before g
 Four places name a releasable package, and all four have to agree.
 
 1. signer-api's release targets (`src/armature-release/release-targets.ts`, or the `RELEASE_TARGETS` override): add the package under the env with its `capId` and `packageInfoId`.
-2. signer-api's build allowlist, `RELEASE_PACKAGES`: the default in `src/release-build/release-build.ts` lists armature_token, armature_staking, armature_framework and armature_proposals, and prd doesn't override it. Add the package to the default, or set the variable in signer-api-workload.
+2. signer-api's build allowlist, `RELEASE_PACKAGES`: the default is `ARMATURE_PACKAGES` in `src/release-sources/release-sources.ts` (armature_token, armature_staking, armature_framework, armature_proposals and armature_trading), and prd doesn't override it. Add the package to the default, or set the variable in signer-api-workload.
 3. `release.yml`'s `package` choice list: add the directory name.
 4. `deployments/<env>.json` and the package's `Published.toml`: add a record with `originalId`, `publishedAt`, `upgradeCap`, `version`, `toolchain`, `sourceCommit`, `sourceHash` (`scripts/release_gate.py source-hash <pkg> --rev <commit>`), `sourceVerified`, `custody` (the OU and vault), and `linked`, plus a `history` entry per earlier version with its own `sourceCommit`. For a package published with a different toolchain than `.sui-version`, `sourceVerified` is `git`, matched by history instead of bytes. Check the record with `release_gate.py check --env <env> --package <pkg> --allow-unchanged`.
 

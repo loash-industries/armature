@@ -203,6 +203,55 @@ class IndependentReleases(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn(f"refusing to record version {skipped}", p.stderr)
 
+    # armature_trading on live depends on armature_vault and roles, which sit in
+    # subdirectories of packages/. Records key them by directory name.
+    def live_check(self, *extra):
+        return self.gate("check", "--env", "live", "--package", "armature_trading", *extra,
+                         check=False)
+
+    def test_nested_dependencies_are_hashed_at_their_own_path(self):
+        p = self.live_check("--allow-unchanged")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual(out["dependencies"][-2:], ["roles", "armature_vault"])
+        self.assertEqual(
+            self.gate("source-hash", "armature_vault").stdout.strip(),
+            json.loads((self.repo / "deployments/live.json").read_text())["packages"][
+                "armature_vault"
+            ]["sourceHash"],
+        )
+
+    def test_a_nested_dependency_with_changes_blocks_its_dependent(self):
+        f = self.repo / "packages/composites/armature_vault/sources"
+        f = sorted(f.rglob("*.move"))[0]
+        f.write_text(f.read_text() + "\n// change\n")
+        self.git("add", "-A")
+        self.commit("change vault")
+        p = self.live_check("--allow-unchanged")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("Release them first: armature_vault", p.stderr)
+
+    def test_a_record_path_must_name_the_package_directory(self):
+        path = self.repo / "deployments/live.json"
+        data = json.loads(path.read_text())
+        data["packages"]["roles"]["path"] = "packages/composites/roles"
+        path.write_text(json.dumps(data, indent=2) + "\n")
+        self.git("add", "-A")
+        self.commit("wrong path")
+        p = self.live_check("--allow-unchanged")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("roles is at packages/primitives/roles, but its record says", p.stderr)
+
+    def test_two_packages_may_not_share_a_directory_name(self):
+        dup = self.repo / "packages/extensions/roles"
+        dup.mkdir()
+        (dup / "Move.toml").write_text('[package]\nname = "roles2"\n')
+        self.git("add", "-A")
+        self.commit("duplicate roles")
+        p = self.gate("graph", check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("two packages named roles", p.stderr)
+
 
 if __name__ == "__main__":
     os.environ.pop("GITHUB_OUTPUT", None)
