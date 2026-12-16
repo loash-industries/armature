@@ -53,6 +53,7 @@ on:
           - armature_proposals
           - armature_world_bridge
           - armature_mvr
+          - armature_trading
       action:
         type: choice
         options: [dry-run, propose, execute, governance-propose, governance-execute, git-versioning-backfill]

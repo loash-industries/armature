@@ -18,8 +18,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'packages/*/sources/**'
-      - 'packages/*/Move.toml'
+      - 'packages/**/sources/**'
+      - 'packages/**/Move.toml'
       - 'deployments/*.json'
 
 permissions:

@@ -32,7 +32,8 @@ Subcommands:
 
 A package needs a release when its source hash differs from its record. The source
 hash covers what reaches the bytecode: the git tree of packages/P/sources and the
-blob of packages/P/Move.toml. Published.toml, Move.lock and tests/ are left out, so a
+blob of packages/P/Move.toml (P may sit deeper, as packages/composites/armature_vault
+does; records still key by its directory name). Published.toml, Move.lock and tests/ are left out, so a
 records PR does not change it. See docs/adr/0002-independent-releases.md.
 """
 
@@ -65,13 +66,23 @@ def git(*args: str) -> str:
 
 
 def package_dirs() -> dict[str, Path]:
-    """Move package name -> directory, for every package under packages/."""
-    out = {}
-    for d in sorted(PACKAGES.iterdir()):
-        manifest = d / "Move.toml"
-        if manifest.is_file():
-            name = tomllib.loads(manifest.read_text())["package"]["name"]
-            out[name] = d
+    """Move package name -> directory, for every package under packages/, at any
+    depth (packages/composites/armature_vault). Records key by directory name, so
+    two packages may not share one."""
+    out: dict[str, Path] = {}
+    by_dir: dict[str, Path] = {}
+    for manifest in sorted(PACKAGES.rglob("Move.toml")):
+        d = manifest.parent
+        if any(part == "build" or part.startswith(".") for part in d.relative_to(PACKAGES).parts):
+            continue
+        if d.name in by_dir:
+            raise GateError(
+                f"two packages named {d.name}: {by_dir[d.name].relative_to(ROOT)} and "
+                f"{d.relative_to(ROOT)}; deployment records key by directory name"
+            )
+        by_dir[d.name] = d
+        name = tomllib.loads(manifest.read_text())["package"]["name"]
+        out[name] = d
     return out
 
 
@@ -80,6 +91,12 @@ def package_dir(name: str) -> Path | None:
     dirs = package_dirs()
     by_dir = {d.name: d for d in dirs.values()}
     return by_dir.get(name) or dirs.get(name)
+
+
+def package_path(pkg: str) -> str:
+    """packages/... path of the package with directory name pkg, relative to the repo."""
+    d = {d.name: d for d in package_dirs().values()}.get(pkg)
+    return d.relative_to(ROOT).as_posix() if d else f"packages/{pkg}"
 
 
 def dir_names() -> dict[str, str]:
@@ -149,9 +166,10 @@ def source_hash(pkg: str, rev: str = "HEAD") -> str:
 
     A manifest with no [environments] table hashes exactly as its git blob.
     """
-    tree = git("rev-parse", f"{rev}:packages/{pkg}/sources")
+    path = package_path(pkg)
+    tree = git("rev-parse", f"{rev}:{path}/sources")
     raw = subprocess.run(
-        ["git", "show", f"{rev}:packages/{pkg}/Move.toml"], cwd=ROOT, check=True, capture_output=True
+        ["git", "show", f"{rev}:{path}/Move.toml"], cwd=ROOT, check=True, capture_output=True
     ).stdout
     manifest = git_blob_hash(without_environments(raw))
     return hashlib.sha256(f"sources {tree}\nmanifest {manifest}\n".encode()).hexdigest()
@@ -177,6 +195,9 @@ def unreleased(records: dict, pkg: str) -> list[str]:
     rec = records.get(pkg)
     if rec is None:
         return ["no record"]
+    if "path" in rec and rec["path"] != package_path(pkg):
+        # signer-api refuses the same mismatch: the record is another directory's.
+        raise GateError(f"{pkg} is at {package_path(pkg)}, but its record says {rec['path']}")
     recorded = rec.get("sourceHash")
     if recorded is None:
         return ["no sourceHash"]
@@ -275,7 +296,7 @@ def changed(base: str, head: str) -> list[dict]:
 
 def set_published_toml(pkg: str, env: str, published_at: str, version: int, toolchain: str) -> None:
     """Rewrite published-at, version and toolchain-version in [published.<env>]."""
-    path = PACKAGES / pkg / "Published.toml"
+    path = ROOT / package_path(pkg) / "Published.toml"
     text = path.read_text()
     header = f"[published.{env}]"
     start = text.find(header)
