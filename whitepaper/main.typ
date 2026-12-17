@@ -3,7 +3,7 @@
 // Single source of truth for the whitepaper version.
 // The release workflow greps this line and requires it to match the
 // pushed `whitepaper/v*` tag. Bump it in the PR, not at tag time.
-#let version = "v0.2.0"
+#let version = "v0.3.0"
 
 #show: armature-paper.with(
   title: [Armature Project],
@@ -18,40 +18,45 @@
       affiliation: "michael@loash.xyz",
     ),
   ),
-  date: [Draft (#version) --- August 2026],
+  date: [Draft (#version) --- December 2026],
   abstract: [
-    EVE Frontier provides powerful programmable primitives --- Smart Assemblies ---
-    designed to be the backbone of player-driven gameplay, yet players lack the
-    organizational infrastructure to wield them collectively. Trust is informal,
-    ownership is individual, delegation is challenging, and value capture is difficult.
-    We present Armature, a Decentralized Autonomous Organization (DAO) protocol on the SUI blockchain that
-    addresses these structural barriers. Every DAO comprises a governance root, a
-    multi-coin treasury, a capability vault, a constitutional charter, and an emergency
-    circuit breaker --- five independent shared objects that can be accessed concurrently
-    and composed in arbitrary configurations. Governance is the root of all authority:
-    the proposal system, secured through SUI's hot potato pattern, is the primary
-    mechanism of state change, and there are no admin keys and no backdoors outside it.
-    Two additional execution paths --- a parent's override of a controlled Sub-DAO and an
-    opt-in external-authorization bypass --- are themselves gated by governance. DAOs
-    reproduce by spawning Sub-DAOs with delegated authority that the parent can reclaim,
-    and self-amend through proposals that can modify their own rules. Multi-step decisions
-    are expressed as composite proposals that execute atomically. A planned federation layer
-    will let sovereign DAOs associate as peers without surrendering sovereignty.
-    Because organizational primitives are shared rather than reimplemented per application,
-    higher-level utilities --- markets, logistics tools, registries --- inherit common
-    revenue routing and access control without custom integration.
-    The protocol establishes the organizational substrate from which tribal economies,
-    inter-tribe trade, and civilization-scale coordination can emerge.
+    EVE Frontier gives players programmable primitives --- Smart Assemblies --- but no way
+    to own and run them as a group. Trust is informal, assets sit in one leader's wallet,
+    delegation is all or nothing, and nobody can prove who agreed to what.
+    Armature is an on-chain organization framework on the Sui blockchain that removes
+    those barriers. Its primitive is the organizational unit (OU): a governance root with
+    a multi-coin treasury, a capability vault, a charter and an emergency freeze, each an
+    independent shared object. An OU is governed by a board, one member one vote, or by
+    stake, where token holders back delegates who vote with that weight.
+    Nothing in an OU changes except through a typed proposal, and every proposal type
+    carries an explicit grant: the permission bits that name the parts of the organization
+    it may touch, and the capabilities it may borrow. Grants are deny-by-default, can be
+    changed only by an 80% vote, and are checked by every function that changes state, so
+    a decision approved for one purpose cannot be spent on another. Two paths act without
+    a fresh vote --- a parent's control of the SubOUs beneath it, and an opt-in bypass
+    authorized by an extension package --- and both are created, bounded and revocable by
+    governance. Organizations grow by nesting SubOUs as teams with their own boards,
+    treasuries and rules, bundle multi-step decisions into composite proposals that
+    execute atomically, and migrate to a successor when they outgrow their design.
+    As of December 2026 the framework, its proposal library, staking, the ARMNT
+    governance token, the receipt vault and order-book trading are published for
+    EVE Frontier's cycle 8 on Sui testnet, upgrades to those packages are themselves
+    approved through an Armature organization, and players run their organizations
+    through a web application at armature.network. Federation between sovereign
+    organizations, a ticker registry and charter-enforced invariants remain planned.
   ],
 )
 
 #include "chapters/01-motivation.typ"
-#include "chapters/02-dao-primitive.typ"
+#include "chapters/02-ou-primitive.typ"
 #include "chapters/03-members-governance.typ"
 #include "chapters/04-treasury-capabilities.typ"
 #include "chapters/05-proposals.typ"
-#include "chapters/06-charter.typ"
-#include "chapters/07-security.typ"
-#include "chapters/08-depth-abstraction.typ"
-#include "chapters/09-addressing.typ"
-#include "chapters/10-organic-lifecycle.typ"
+#include "chapters/06-permissions.typ"
+#include "chapters/07-charter.typ"
+#include "chapters/08-security.typ"
+#include "chapters/09-depth-abstraction.typ"
+#include "chapters/10-application.typ"
+#include "chapters/11-addressing.typ"
+#include "chapters/12-organic-lifecycle.typ"
+#include "chapters/13-status.typ"

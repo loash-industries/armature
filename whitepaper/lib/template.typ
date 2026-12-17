@@ -104,6 +104,17 @@
   // Links
   show link: set text(fill: rgb("#1a5276"))
 
+  // Tables: light rules, a shaded bold header row, ragged text in cells.
+  // Tables are left bare (not wrapped in figures) so they can break across pages.
+  set table(
+    stroke: 0.5pt + luma(190),
+    inset: (x: 6pt, y: 5pt),
+    fill: (_, y) => if y == 0 { luma(238) },
+  )
+  show table.cell: set text(9.5pt)
+  show table.cell: set par(justify: false, first-line-indent: 0em, leading: 0.55em)
+  show table.cell.where(y: 0): strong
+
   // --- Title Page ---
   {
     set page(numbering: none, header: none)
@@ -157,7 +168,11 @@
   {
     set page(numbering: none, header: none)
     set par(first-line-indent: 0em)
-    outline(depth: 3, indent: 1.5em)
+    // The level-1 heading rule prints the chapter counter, which would label
+    // the outline's own title "0". Set the title by hand instead.
+    text(16pt, weight: "bold")[Contents]
+    v(1em)
+    outline(title: none, depth: 3, indent: 1.5em)
     pagebreak()
   }
 
