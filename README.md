@@ -4,11 +4,20 @@
 
 # Armature
 
-A programmable OU protocol on the [Sui](https://sui.io) blockchain. Armature provides the organizational primitives — governance, treasury, capability vaults, charters, and proposals — for decentralized communities to coordinate without admin keys or backdoors.
+Armature lets a group of players run an organization on-chain: a shared treasury, a vault for the things the organization controls, a board or token holders who decide, and rules for who can approve what. The rules are enforced by Move contracts on [Sui](https://sui.io), so no single member can quietly get around them.
 
-Built for the [EVE Frontier](https://evefrontier.com) ecosystem, but general-purpose by design.
+Built for [EVE Frontier](https://evefrontier.com) tribes, alliances and syndicates, and general-purpose by design.
 
-Players use Armature to represent their tribes, alliances, and syndicates on-chain. It gives organizations the tools to scale, capture player-generated value, and build relationships backed by code guarantees — no handshake deals, no trust assumptions. The goal: a civilizational mesh woven from one repeated, powerful primitive.
+**In brief**
+
+- **One primitive.** An organizational unit (OU) is a governance root with a treasury, a capability vault, a charter and an emergency freeze. A tribe is one OU with teams (SubOUs) under it; an alliance is a tree of them.
+- **Two ways to decide.** A board, one member one vote, or stake, where token holders back delegates who vote with that weight.
+- **Everything is a typed proposal.** Paying someone, adding a member, minting a coin, upgrading a contract: each is a proposal type the organization has enabled, with its own quorum, approval threshold, delay and cooldown.
+- **Least authority.** Each proposal type holds only the permissions the organization granted it, and every function that changes state checks them. An approved profile edit cannot be spent on a withdrawal. Changing a grant takes 80% of the whole board.
+- **No keys to the assets.** Nobody can move an organization's coins or change its rules from outside its governance. The one standing key, the emergency freeze, can only halt, and a vote can always lift it.
+- **Open to extension.** Any package can define new proposal types. An organization opts in with one vote and decides what they may touch.
+
+**Status (December 2026).** The framework, the proposal library, staking, the ARMNT governance token, the receipt vault and order-book trading are published for EVE Frontier cycle 8, which runs on Sui testnet. Players run their organizations at [armature.network](https://armature.network). Upgrades to the core packages are approved through an Armature organization. Armature is not on mainnet yet, and federation, a ticker registry and charter-enforced invariants are planned. The whitepaper has the full design, the permission model, and the status of every package.
 
 > **[Watch the demo →](https://youtu.be/P60Oe7JcIio)** | **[Read the whitepaper →](https://github.com/loash-industries/armature/releases/latest)** | **[View the roadmap →](ROADMAP.md)**
 
@@ -18,27 +27,32 @@ Players use Armature to represent their tribes, alliances, and syndicates on-cha
 Move contracts (Sui)  →  Rust indexer  →  PostgreSQL  →  React UI
 ```
 
-This repo contains the on-chain Move packages only. The indexer lives in `armature-indexer` (separate repo).
+This repo contains the on-chain Move packages, their release tooling and the whitepaper. The indexer (`armature-indexer`) and the web application live in separate repositories.
 
 ## Repository Structure
 
 ```
 ├── packages/
-│   ├── armature_framework/     # Core Move modules (15)
-│   │   └── sources/            #   ou, proposal, governance, treasury_vault,
-│   │                           #   capability_vault, charter, emergency,
-│   │                           #   board_voting, controller, tribe, composite,
-│   │                           #   encrypted_entry, external_execution,
-│   │                           #   spend_guard, utils
+│   ├── armature_framework/     # The kernel
+│   │   └── sources/            #   ou, org, proposal, permissions, governance,
+│   │       │                   #   board_voting, staked_voting, composite,
+│   │       │                   #   treasury_vault, capability_vault, charter,
+│   │       │                   #   emergency, controller, external_execution,
+│   │       │                   #   tribe, encrypted_entry, spend_guard,
+│   │       │                   #   version, utils
+│   │       ├── types/          #   framework proposal payloads
+│   │       └── handlers/       #   their handlers (admin, board, member,
+│   │                           #   freeze, lifecycle)
 │   ├── armature_proposals/     # Proposal type modules
 │   │   └── sources/
-│   │       ├── admin/          #   metadata, proposal config, enable/disable types
-│   │       ├── board/          #   set board
-│   │       ├── currency/       #   mint, burn, allowances, currency ops
-│   │       ├── security/       #   freeze config, exemptions, admin transfer
-│   │       ├── subou/         #   create, spawn, spin-out, pause, asset/cap transfer
+│   │       ├── currency/       #   mint, burn, allowances, deny list, currency ops
+│   │       ├── subou/          #   pause, controller member ops, cap transfer/reclaim
 │   │       ├── treasury/       #   send coin, small payments, inter-OU transfers
-│   │       └── upgrade/        #   package upgrades
+│   │       ├── upgrade/        #   adopt upgrade caps, package upgrades
+│   │       └── vault/          #   adopt and release capabilities
+│   ├── armature_staking/       # Stakes and delegates for staked governance
+│   ├── armature_token/         # The Armature Network Token (ARMNT)
+│   ├── armature_mvr/           # Move Registry PackageInfo for vaulted packages
 │   ├── armature_trading/       # OU trading on the Trinary Exchange order book
 │   ├── primitives/             # Vault and agreements packages, in tiers
 │   │   ├── roles/              #   (see docs/armature-vault.md): the shared
@@ -109,11 +123,14 @@ To cut a new whitepaper version, see [docs/whitepaper-release.md](docs/whitepape
 
 ## Move Contracts
 
-The protocol is split into three packages:
+The core protocol is three packages, with companions around it:
 
-- **armature_framework** — Core OU primitive: lifecycle, governance config, treasury vault, capability vault, charter, emergency freeze, board voting, tribe management, and the proposal execution engine (hot-potato pattern).
-- **armature_proposals** — Concrete proposal types organized by domain: admin, board, currency, security, sub-OU, treasury, and upgrades.
-- **armature_world_bridge** — Integration layer for the EVE Frontier world-contracts.
+- **armature_staking** — Stakes, delegates and totals for staked governance. Knows nothing about OUs, sits below the framework, and is meant to be made immutable after audit. See [docs/staked-governance.md](docs/staked-governance.md).
+- **armature_framework** — The kernel: the OU and its treasury vault, capability vault, charter and emergency freeze; board and staked voting; the proposal execution engine (hot-potato pattern); permission bits and borrow scopes; composites; the SubOU hierarchy; bypass execution; migration; version gating; and the proposal types that change who may do what. See [internal_workings.md](packages/armature_framework/internal_workings.md).
+- **armature_proposals** — The first-party library of proposal types: treasury spending, currency issuance, deny-list control, capability custody, SubOU control, package upgrades, and tribe setup. See [docs/proposal-types.md](docs/proposal-types.md).
+- **armature_world_bridge** — Integration layer for the EVE Frontier world-contracts (autojoin).
+- **armature_token** — The Armature Network Token (ARMNT). See [docs/armature-token.md](docs/armature-token.md).
+- **armature_mvr** — One proposal type that creates a Move Registry `PackageInfo` for a package whose `UpgradeCap` an OU holds. See [docs/armature-mvr.md](docs/armature-mvr.md).
 - **armature_trading** — Proposal types that let an OU trade on the [Trinary Exchange](https://trinary.exchange) order book through a custody-held `TradingAccount` (moved from Algorithmic-Warfare/armature-trading; see [its README](packages/armature_trading/README.md) and [docs/trading-proposal-types.md](docs/trading-proposal-types.md)).
 
 ```bash
