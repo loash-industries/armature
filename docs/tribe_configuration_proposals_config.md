@@ -256,7 +256,7 @@ fun tribe_config_overrides(): vector<ProposalTypeInit> {
 | `ReturnCurrencyCap<T>` | Relinquishes mint/burn authority |
 | `AdoptUpgradeCap` | Takes custody of a package UpgradeCap |
 | `AdoptCap` | Takes custody of any other cap, or of a SubOU's control |
-| `ReleaseCap` | Sends any vault cap, except a TreasuryCap, control or bypass cap, to an address |
+| `ReleaseCap` | Sends any vault cap, except a TreasuryCap, control, bypass cap or held stake, to an address |
 | `ProposeUpgrade` | Package upgrade — high stakes |
 | `SendCoin<T>` / `SendCoinToOU<T>` | Large treasury transfers (seeding officers) |
 | `UpdateFreezeConfig` | Controls emergency freeze duration |

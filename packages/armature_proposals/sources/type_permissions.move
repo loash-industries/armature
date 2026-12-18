@@ -11,6 +11,7 @@ module armature_proposals::type_permissions;
 
 use armature::capability_vault::SubOUControl;
 use armature::permissions;
+use armature_staking::staking::HeldStake;
 use std::type_name::{Self, TypeName};
 use sui::coin::{DenyCapV2, TreasuryCap};
 use sui::package::UpgradeCap;
@@ -87,3 +88,31 @@ public fun subou_control(): u64 { permissions::vault_borrow() }
 public fun subou_control_scope(): vector<TypeName> {
     vector[type_name::with_defining_ids<SubOUControl>()]
 }
+
+/// JoinAsDelegate<T>, StakeToDelegate<T>: withdraw from the treasury and
+/// store the held stake (and, for JoinAsDelegate, the held cap) in the vault.
+public fun stake_from_treasury(): u64 {
+    permissions::treasury_withdraw() | permissions::vault_store()
+}
+
+/// RedelegateStake<T>: borrow the held stake mutably to point it elsewhere.
+public fun redelegate_stake(): u64 { permissions::vault_borrow() }
+
+/// Borrow scope for RedelegateStake<T>: only `HeldStake<T>`.
+public fun held_stake_scope<T>(): vector<TypeName> {
+    vector[type_name::with_defining_ids<HeldStake<T>>()]
+}
+
+/// UnstakeToTreasury<T>: extract the held stake; the tokens go back to the
+/// treasury by a permissionless deposit.
+public fun unstake_to_treasury(): u64 { permissions::vault_extract() }
+
+/// CastDelegateVote: vote with the weight of the stake the vault holds. No
+/// object is borrowed (the OU's delegate is bound to it, with no cap); the
+/// handler asserts the bit so the type keeps its 80% floor.
+public fun cast_delegate_vote(): u64 { permissions::vault_borrow() }
+
+/// AssignDelegateVoter: move who votes with the OU's bound delegate, as
+/// TransferCapToSubOU moves a cap. The handler asserts the bit so the type
+/// keeps its 80% floor.
+public fun assign_delegate_voter(): u64 { permissions::vault_extract() }

@@ -21,6 +21,8 @@ The design, its risks and the decisions behind it are in the [design doc](https:
 | `staking::DelegateCap` | owned, `key` only (cannot be transferred) | delegate | the right to vote with one delegate's weight |
 | `staking::TotalStake<T>` | shared, derived by `TotalStakeKey<T> { scope }` | coin per scope | live total, bounded per-epoch history |
 | `staking::StakingRegistry` | shared, created once in `init` | package | the parent every total and delegate derives from |
+| `staking::HeldStake<T>` | `key + store`, normally in an OU's capability vault | stake position held by an object | the same as `Stake<T>` |
+| `staking::Binding` | dynamic field on a bound `Delegate<T>` | delegate registered for an object | issuer witness type, principal ID, current voter ID |
 | `GovernanceConfig::Staked` | field of the OU | OU | coin, scope, `min_quorum`, `min_vote_power`, `min_propose_bps`, executors (at most 16) |
 | `VoteReceipt` | dynamic field on a staked `Proposal` | delegate per proposal | choice and weight (stops double voting) |
 
@@ -78,6 +80,38 @@ A staked OU has no members. `ou::is_governance_member` is false for every addres
 - `armature_trading`'s vault-to-book handlers work for a staked OU only if the executor's own address is listed on the vault role.
 
 Until the vault accepts a passed proposal's `ExecutionRequest` as proof of an `Ou` principal, name Board SubOUs as vault principals, registrants and anchors, never the staked OU. A vault's anchor can move only to its OU's migration successor, so before a Board OU that anchors a vault migrates to Staked, list another Board OU on Edit. Grants and revokes then keep working. Re-keying and freeing that vault, which only the anchor can do, stop working.
+
+## OUs as stakers and delegates
+
+An OU, Board or Staked, can stake its own treasury coins in another staked OU and vote with them. An OU never signs a transaction, so it cannot own a `Stake` or a `DelegateCap` (both `key` only, sent to the sender). `armature_staking` therefore has a held stake, which a capability vault can keep, and bound delegates, whose vote is not an object at all:
+
+- `HeldStake<T>` (`key + store`): `stake_held`, `add_stake_held`, `redelegate_held`, `unstake_held`. Same accounting as `Stake<T>` through the same `increase` / `decrease`, so `power_at` and `total_at` cannot tell them apart. `unstake_held` has the same checks and saturation as `unstake`. Holding one gives no vote: its weight goes to its delegate.
+- Bound delegates: `register_bound_delegate<T, W>` and `register_bound_delegate_with_stake<T, W>` (one call, since a delegate shared in a transaction cannot be used again in it) take a witness `W` and a principal ID. The delegate records a `Binding` of `W`'s type name (the issuer), the principal, and a voter that starts as the principal. Its owner, its derivation key, is `bound_owner<W>(principal)`, a blake2b hash under a domain tag that no account address can equal, so an issuer has at most one delegate per principal per scope, and `delegate_address` finds it.
+- `lend_delegate_cap<T, W>(witness, delegate, voter)` / `return_delegate_cap`: a `DelegateCap` for a bound delegate, for one transaction, only for its issuer (`EWrongIssuer`) acting for its current voter (`ENotVoter`). It has `key` only and the `DelegateCapLoan` has no abilities, so neither can be kept, transferred or dropped, and `return_delegate_cap` destroys only the cap its loan lent (`ELoanMismatch`). The framework's staked entry points take it unchanged, so the framework needed no change.
+- `set_bound_voter<T, W>(witness, delegate, principal, voter)`: only the issuer acting for the principal (`ENotPrincipal`) changes the voter. A voter cannot pass the vote on or keep it.
+
+There is no cap for a bound delegate, so its vote cannot be transferred, sold, released or extracted from a vault. `armature_proposals::delegation_ops` binds an OU's delegate to its private witness `DelegationAuth` and the OU's ID, and acts only for the ticket's OU, so the vote moves only by that OU's own governance. Anyone can register a bound delegate under a witness of their own; a staker who wants an OU's delegate checks that `bound_issuer` is exactly `delegation_ops::DelegationAuth` (a type such as `Option<DelegationAuth>` is a different issuer).
+
+The proposal types are in `armature_proposals` (`JoinAsDelegate<T>`, `StakeToDelegate<T>`, `RedelegateStake<T>`, `UnstakeToTreasury<T>`, `CastDelegateVote`, `AssignDelegateVoter`; see [proposal-types.md](proposal-types.md#delegation)). Staked coins only ever sit in the OU's vault, and unstaking deposits them into its own treasury. An OU cannot stake, delegate or vote in its own scope (`EOwnScope`, `EOwnOU`). Loops through other OUs (A stakes in B while B controls A) are not detected.
+
+The added functions and types change no existing function, struct or check, and calls to the original package ID keep running the original code. A held stake moves with the OU's other caps on migration (`TransferAssets`).
+
+### Timing
+
+A vote counts only if it lands before the target proposal's deadline. With the staked defaults that is 7 days, so the acting OU's vote type has to decide well inside that: its voting window, plus its execution delay, plus time to execute.
+
+| Acting OU | Mode | `CastDelegateVote` default | Time to cast |
+|---|---|---|---|
+| Board | direct | quorum > 50% of the board, 80%, 2-day window, no delay | as soon as a majority signs |
+| Staked | direct | 10% turnout, 80%, 3-day window, no delay, early pass | 3 days, or sooner on early pass |
+| Staked | committee | the vote handed to a Board SubOU (`AssignDelegateVoter`), which votes with the Board default | as soon as the committee's majority signs |
+| Any | external delegate | `StakeToDelegate` to a delegate it trusts; no votes of its own | the delegate's |
+
+A staked OU in direct mode must submit by day 3 of a 7-day target vote, and cannot keep up with a target window under 4 days or a target that passes early. A committee keeps the stake, and with it the funds, in the parent's vault; only the voting right moves, and the parent takes it back with another `AssignDelegateVoter` naming itself. The committee holds no object, so it cannot pass the vote on, hand it to an account, or keep it from the parent, and while it holds the vote the parent cannot vote directly. `ReleaseCap` refuses `HeldStake<T>`, so the stake only ever unstakes into a treasury. Stake counts from the epoch after it is staked, so an OU joins at least a day before it needs to vote.
+
+The types that move stake keep each governance type's usual pace: a Board majority at 80%, or 10% turnout, 80% and a 1-day delay on a staked OU. On a Board, the quorum is more than half the board so that no single member of a larger board can cast the OU's whole weight through `submit_vote_execute`.
+
+`scripts/e2e_ou_delegation.sh` runs the whole cycle for a Board OU and a staked OU on a localnet, after upgrading staking and proposals from `origin/main`.
 
 ## Not in this version
 
