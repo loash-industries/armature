@@ -2,7 +2,7 @@ module armature_proposals::release_cap;
 
 use armature::capability_vault::SubOUControl;
 use armature::proposal::ExternalExecutionCap;
-use armature_staking::staking::{HeldDelegateCap, HeldStake};
+use armature_staking::staking::HeldStake;
 use std::internal::{Self, Permit};
 use std::type_name::{Self, TypeName};
 use sui::coin::TreasuryCap;
@@ -22,10 +22,6 @@ const EReleasesBypassCap: u64 = 2;
 /// never goes to an address: `UnstakeToTreasury<T>` returns them to the
 /// treasury.
 const EReleasesHeldStake: u64 = 3;
-/// A `HeldDelegateCap` is the OU's vote in another OU's staked governance,
-/// so it never goes to an address. Moving it between OUs goes through
-/// `TransferCapToSubOU` and `ReclaimCapFromSubOU`.
-const EReleasesHeldDelegateCap: u64 = 4;
 
 /// Send one cap from the OU's capability vault to an address: the inverse of
 /// `AdoptCap`. Covers any `key + store` object the vault holds, such as
@@ -39,9 +35,9 @@ const EReleasesHeldDelegateCap: u64 = 4;
 /// Refused at construction: `TreasuryCap<_>` (use `ReturnCurrencyCap<T>`),
 /// `SubOUControl` (an address would become the SubOU's controller),
 /// `ExternalExecutionCap<_>` (an address could run a bypass type without a
-/// vote), `HeldStake<_>` (an address could unstake the treasury's coins; use
-/// `UnstakeToTreasury<T>`) and `HeldDelegateCap` (an address would hold the
-/// OU's vote in another OU).
+/// vote) and `HeldStake<_>` (an address could unstake the treasury's coins;
+/// use `UnstakeToTreasury<T>`). An OU's vote in another OU is not an object
+/// (`staking::register_bound_delegate`), so there is nothing to release.
 ///
 /// Releasing a SubOU's `FreezeAdminCap` stops the OU from spinning that SubOU
 /// out, since `SpinOutSubOU` extracts the cap from the vault, until the cap
@@ -61,9 +57,8 @@ public struct ReleaseCap has drop, store {
 
 /// Release the vault's cap `cap_id`, of type `T`, to `recipient`. Aborts with
 /// `EHasOwnReleaseType` for `TreasuryCap<_>`, `EReleasesControl` for
-/// `SubOUControl`, `EReleasesBypassCap` for `ExternalExecutionCap<_>`,
-/// `EReleasesHeldStake` for `HeldStake<_>` and `EReleasesHeldDelegateCap` for
-/// `HeldDelegateCap`.
+/// `SubOUControl`, `EReleasesBypassCap` for `ExternalExecutionCap<_>`, and
+/// `EReleasesHeldStake` for `HeldStake<_>`.
 public fun new<T: key + store>(cap_id: ID, recipient: address): ReleaseCap {
     let cap_type = type_name::with_defining_ids<T>();
     assert!(
@@ -79,7 +74,6 @@ public fun new<T: key + store>(cap_id: ID, recipient: address): ReleaseCap {
         !same_generic(&cap_type, &type_name::with_defining_ids<HeldStake<ReleaseCap>>()),
         EReleasesHeldStake,
     );
-    assert!(cap_type != type_name::with_defining_ids<HeldDelegateCap>(), EReleasesHeldDelegateCap);
     ReleaseCap { cap_id, cap_type, recipient }
 }
 

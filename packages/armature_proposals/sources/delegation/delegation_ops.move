@@ -1,14 +1,22 @@
 /// Handlers that let an OU, Board or Staked, stake its own treasury coins in
 /// another OU's staking scope, delegate them, and vote with them.
 ///
-/// Every position stays with the OU: the `HeldStake` and `HeldDelegateCap`
-/// live in its capability vault, and unstaking deposits every token back into
-/// its own treasury. No handler sends a coin, a stake or a cap to an address.
+/// Every position stays with the OU: each `HeldStake` lives in its capability
+/// vault, and unstaking deposits every token back into its own treasury. No
+/// handler sends a coin or a stake to an address.
 ///
-/// Voting borrows the vault's `HeldDelegateCap`, lends a `DelegateCap` from
-/// it for this transaction (`staking::lend_delegate_cap`), passes that to
-/// `staked_voting::vote`, and returns it. The framework is unchanged: to the
-/// target OU this is an ordinary delegate's vote.
+/// The OU's delegate is a bound delegate (`staking::register_bound_delegate*`)
+/// for witness `DelegationAuth` and the OU's ID. It has no cap object, so its
+/// vote cannot be transferred, released or extracted from a vault. Only this
+/// module can make a `DelegationAuth`, and every handler here acts for the
+/// ticket's OU (`ticket_ou_id`), never for an ID from a payload: the OU votes
+/// with its delegate only through its own governance, and only it can hand
+/// the vote to another OU (`AssignDelegateVoter`) or take it back.
+///
+/// Voting lends a `DelegateCap` for this transaction
+/// (`staking::lend_delegate_cap`), passes it to `staked_voting::vote`, and
+/// returns it. The framework is unchanged: to the target OU this is an
+/// ordinary delegate's vote.
 ///
 /// An OU may not stake, delegate or vote in its own staking scope (EOwnScope,
 /// EOwnOU): its treasury would otherwise vote on its own proposals. That rule
@@ -21,19 +29,14 @@ use armature::ou::OU;
 use armature::proposal::{ExecutionTicket, Proposal};
 use armature::staked_voting;
 use armature::treasury_vault::TreasuryVault;
+use armature_proposals::assign_delegate_voter::{Self, AssignDelegateVoter};
 use armature_proposals::cast_delegate_vote::{Self, CastDelegateVote};
 use armature_proposals::join_as_delegate::{Self, JoinAsDelegate};
 use armature_proposals::redelegate_stake::{Self, RedelegateStake};
 use armature_proposals::stake_to_delegate::{Self, StakeToDelegate};
+use armature_proposals::type_permissions;
 use armature_proposals::unstake_to_treasury::{Self, UnstakeToTreasury};
-use armature_staking::staking::{
-    Self,
-    Delegate,
-    HeldDelegateCap,
-    HeldStake,
-    StakingRegistry,
-    TotalStake
-};
+use armature_staking::staking::{Self, Delegate, HeldStake, StakingRegistry, TotalStake};
 use std::type_name;
 use sui::clock::Clock;
 use sui::event;
@@ -48,7 +51,7 @@ const EOUMismatch: u64 = 1;
 const EOwnScope: u64 = 2;
 /// The `TotalStake` passed is not the payload's scope.
 const EScopeMismatch: u64 = 3;
-/// The `Delegate` passed is not the one the payload or the held cap names.
+/// The `Delegate` passed is not the one the payload names.
 const EDelegateMismatch: u64 = 4;
 /// The `Proposal` passed is not the payload's.
 const EProposalMismatch: u64 = 5;
@@ -56,6 +59,15 @@ const EProposalMismatch: u64 = 5;
 const ETargetOUMismatch: u64 = 6;
 /// The target OU is the acting OU.
 const EOwnOU: u64 = 7;
+/// The voter `OU` passed is not the payload's.
+const EVoterOUMismatch: u64 = 8;
+
+// === Witness ===
+
+/// The witness this module binds its delegates to. It has no constructor
+/// outside this module and is never returned, so only these handlers can vote
+/// with, or reassign, a delegate this module registered.
+public struct DelegationAuth has drop {}
 
 // === Events ===
 
@@ -64,7 +76,6 @@ public struct JoinedAsDelegate has copy, drop {
     coin_type: std::ascii::String,
     scope: ID,
     delegate_id: ID,
-    held_cap_id: ID,
     stake_id: ID,
     amount: u64,
 }
@@ -92,6 +103,12 @@ public struct StakeReturnedToTreasury has copy, drop {
     amount: u64,
 }
 
+public struct DelegateVoterAssigned has copy, drop {
+    ou_id: ID,
+    delegate_id: ID,
+    voter_ou: ID,
+}
+
 public struct DelegateVoteCast has copy, drop {
     ou_id: ID,
     target_ou: ID,
@@ -102,9 +119,10 @@ public struct DelegateVoteCast has copy, drop {
 
 // === Handlers ===
 
-/// Execute JoinAsDelegate: withdraw the amount, register this OU as a delegate
-/// in the payload's scope with it staked to itself, and keep the held cap and
-/// the stake in the capability vault.
+/// Execute JoinAsDelegate: withdraw the amount, register this OU's bound
+/// delegate in the payload's scope with it staked to itself, and keep the
+/// stake in the capability vault. Aborts with `staking::EDelegateExists` if
+/// the OU already has a delegate there: use StakeToDelegate to add to it.
 /// Needs TREASURY_WITHDRAW and VAULT_STORE.
 public fun execute_join_as_delegate<T>(
     ou: &OU,
@@ -125,11 +143,15 @@ public fun execute_join_as_delegate<T>(
 
     let req = ticket.ticket_request(join_as_delegate::permit<T>());
     let coin = treasury.withdraw<T, JoinAsDelegate<T>>(amount, req, ctx);
-    let (cap, stake) = staking::register_held_delegate_with_stake(registry, total, coin, ctx);
-    let delegate_id = staking::held_cap_delegate(&cap);
-    let held_cap_id = object::id(&cap);
+    let (delegate_id, stake) = staking::register_bound_delegate_with_stake(
+        DelegationAuth {},
+        registry,
+        total,
+        ou_id,
+        coin,
+        ctx,
+    );
     let stake_id = object::id(&stake);
-    vault.store_cap(cap, req);
     vault.store_cap(stake, req);
 
     event::emit(JoinedAsDelegate {
@@ -137,7 +159,6 @@ public fun execute_join_as_delegate<T>(
         coin_type: type_name::with_original_ids<T>().into_string(),
         scope,
         delegate_id,
-        held_cap_id,
         stake_id,
         amount,
     });
@@ -244,15 +265,46 @@ public fun execute_unstake_to_treasury<T>(
     ticket.discharge(unstake_to_treasury::permit<T>());
 }
 
+/// Execute AssignDelegateVoter: let `voter_ou` vote with this OU's bound
+/// `delegate`; name this OU to take the vote back. Only the OU the delegate
+/// was registered for can do this (`staking::ENotPrincipal`), so an OU that
+/// was handed the vote cannot pass it on or keep it.
+/// Needs VAULT_EXTRACT: like moving a cap out of the vault, it moves who acts
+/// with the OU's stake, so it keeps the 80% floor.
+public fun execute_assign_delegate_voter<T>(
+    voter_ou: &OU,
+    delegate: &mut Delegate<T>,
+    ticket: ExecutionTicket<AssignDelegateVoter>,
+) {
+    let ou_id = ticket.ticket_ou_id();
+    let payload = ticket.ticket_payload();
+    let voter_id = payload.voter_ou();
+    assert!(voter_ou.id() == voter_id, EVoterOUMismatch);
+    assert!(object::id(delegate) == payload.delegate(), EDelegateMismatch);
+    // The voter must be able to vote there: not the scope's own OU.
+    assert_not_own_scope(voter_ou, staking::delegate_scope(delegate));
+
+    let req = ticket.ticket_request(assign_delegate_voter::permit());
+    req.assert_permitted(type_permissions::assign_delegate_voter());
+    staking::set_bound_voter(DelegationAuth {}, delegate, ou_id, voter_id);
+
+    event::emit(DelegateVoterAssigned {
+        ou_id,
+        delegate_id: object::id(delegate),
+        voter_ou: voter_id,
+    });
+    ticket.discharge(assign_delegate_voter::permit());
+}
+
 /// Execute CastDelegateVote: vote on the target OU's proposal with the weight
-/// of the delegate whose held cap the vault holds. `ou` is the acting OU,
-/// `target_ou` the staked OU that owns `proposal`, and `delegate` the held
-/// cap's delegate. The vote itself runs every check `staked_voting::vote`
-/// runs (coin, scope, snapshot weight, deadline, one vote per delegate).
-/// Needs VAULT_BORROW with `HeldDelegateCap` in the borrow scope.
+/// of bound `delegate`, whose voter must be this OU (`staking::ENotVoter`).
+/// `ou` is the acting OU and `target_ou` the staked OU that owns `proposal`.
+/// The vote itself runs every check `staked_voting::vote` runs (coin, scope,
+/// snapshot weight, deadline, one vote per delegate).
+/// Needs VAULT_BORROW: it acts with the stake the vault holds, so it keeps
+/// the 80% floor.
 public fun execute_cast_delegate_vote<P: store, T>(
     ou: &OU,
-    vault: &CapabilityVault,
     target_ou: &OU,
     proposal: &mut Proposal<P>,
     delegate: &Delegate<T>,
@@ -261,7 +313,7 @@ public fun execute_cast_delegate_vote<P: store, T>(
     ctx: &mut TxContext,
 ) {
     let ou_id = ticket.ticket_ou_id();
-    assert_own_objects(ou, ou_id, ou_id, vault.ou_id());
+    assert!(ou.id() == ou_id, EOUMismatch);
     let payload = ticket.ticket_payload();
     let target_id = payload.target_ou();
     let proposal_id = payload.proposal_id();
@@ -269,12 +321,12 @@ public fun execute_cast_delegate_vote<P: store, T>(
     assert!(target_ou.id() == target_id, ETargetOUMismatch);
     assert!(target_id != ou_id, EOwnOU);
     assert!(object::id(proposal) == proposal_id, EProposalMismatch);
+    assert!(object::id(delegate) == payload.delegate(), EDelegateMismatch);
     assert_not_own_scope(ou, staking::delegate_scope(delegate));
 
     let req = ticket.ticket_request(cast_delegate_vote::permit());
-    let held: &HeldDelegateCap = vault.borrow_cap(payload.held_cap_id(), req);
-    assert!(staking::held_cap_delegate(held) == object::id(delegate), EDelegateMismatch);
-    let (cap, loan) = staking::lend_delegate_cap(held, ctx);
+    req.assert_permitted(type_permissions::cast_delegate_vote());
+    let (cap, loan) = staking::lend_delegate_cap(DelegationAuth {}, delegate, ou_id, ctx);
     staked_voting::vote(proposal, target_ou, delegate, &cap, approve, clock, ctx);
     staking::return_delegate_cap(cap, loan);
 

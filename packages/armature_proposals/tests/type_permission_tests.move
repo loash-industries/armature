@@ -27,6 +27,7 @@ use armature::update_metadata::{Self, UpdateMetadata};
 use armature_proposals::adopt_cap::{Self, AdoptCap};
 use armature_proposals::adopt_currency::{Self, AdoptCurrency};
 use armature_proposals::adopt_upgrade_cap::{Self, AdoptUpgradeCap};
+use armature_proposals::assign_delegate_voter;
 use armature_proposals::burn_coin::{Self, BurnCoin};
 use armature_proposals::cast_delegate_vote;
 use armature_proposals::coin_pause::{Self, PauseCoin, UnpauseCoin};
@@ -34,7 +35,7 @@ use armature_proposals::configure_mint_allowance::{Self, ConfigureMintAllowance}
 use armature_proposals::controller_batch_add_members::{Self, ControllerBatchAddMembers};
 use armature_proposals::controller_batch_remove_members::{Self, ControllerBatchRemoveMembers};
 use armature_proposals::currency_ops;
-use armature_proposals::delegation_ops;
+use armature_proposals::delegation_ops::{Self, DelegationAuth};
 use armature_proposals::deny_addresses::{Self, DenyAddresses, UndenyAddresses};
 use armature_proposals::deny_list_ops;
 use armature_proposals::join_as_delegate;
@@ -62,7 +63,6 @@ use armature_staking::staking::{
     Self,
     Delegate,
     DelegateCap,
-    HeldDelegateCap,
     HeldStake,
     StakingRegistry,
     TotalStake
@@ -931,9 +931,9 @@ fun controller_batch_remove_members_needs_scope() {
 // === Delegation ===
 //
 // Board OU A (board [CREATOR], 1000 SUI in its treasury) acts in staked OU B,
-// where B_DELEGATE has 100 staked to itself. A type that needs a held stake
-// or held cap first gets one from a JoinAsDelegate under its full grant,
-// enabled as "Setup".
+// where B_DELEGATE has 100 staked to itself. A type that needs A's held stake
+// or bound delegate first gets them from a JoinAsDelegate under its full
+// grant, enabled as "Setup".
 
 const B_DELEGATE: address = @0xD1;
 const A_FUNDS: u64 = 1_000;
@@ -997,9 +997,9 @@ fun b_delegate_addr(f: Delegation): address {
     staking::delegate_address<SUI>(f.reg, f.b, B_DELEGATE)
 }
 
-/// The address of the delegate A's held cap `cap_id` votes for.
-fun held_delegate_addr(f: Delegation, cap_id: ID): address {
-    staking::delegate_address<SUI>(f.reg, f.b, object::id_to_address(&cap_id))
+/// The address of A's bound delegate in B.
+fun a_delegate_addr(f: Delegation): address {
+    staking::delegate_address<SUI>(f.reg, f.b, staking::bound_owner<DelegationAuth>(f.a))
 }
 
 fun a_vault_ids<T: key + store>(sc: &mut test_scenario::Scenario, f: Delegation): vector<ID> {
@@ -1091,8 +1091,11 @@ fun dl_setup_join(sc: &mut test_scenario::Scenario, f: Delegation) {
 macro fun join_as_delegate($bits: u64) {
     let (mut sc, f) = delegation_fixture();
     dl_join(&mut sc, f, b"UnderTest", $bits);
-    assert!(a_vault_ids<HeldDelegateCap>(&mut sc, f).length() == 1);
     assert!(a_vault_ids<HeldStake<SUI>>(&mut sc, f).length() == 1);
+    sc.next_tx(CREATOR);
+    let d = dl_delegate(&sc, f, a_delegate_addr(f));
+    assert!(staking::bound_principal(&d) == f.a);
+    test_scenario::return_shared(d);
     sc.end();
 }
 
@@ -1147,7 +1150,6 @@ macro fun redelegate_stake($bits: u64, $scope: vector<TypeName>) {
     let (mut sc, f) = delegation_fixture();
     dl_setup_join(&mut sc, f);
     let stake_id = a_vault_ids<HeldStake<SUI>>(&mut sc, f)[0];
-    let cap_id = a_vault_ids<HeldDelegateCap>(&mut sc, f)[0];
     dl_exec!(
         &mut sc,
         f,
@@ -1156,7 +1158,7 @@ macro fun redelegate_stake($bits: u64, $scope: vector<TypeName>) {
         $scope,
         redelegate_stake::new<SUI>(stake_id, object::id_from_address(b_delegate_addr(f))),
         |sc, ou, _treasury, vault, ticket, _clock| {
-            let mut from = dl_delegate(sc, f, held_delegate_addr(f, cap_id));
+            let mut from = dl_delegate(sc, f, a_delegate_addr(f));
             let mut to = dl_delegate(sc, f, b_delegate_addr(f));
             delegation_ops::execute_redelegate_stake<SUI>(
                 ou,
@@ -1197,7 +1199,6 @@ macro fun unstake_to_treasury($bits: u64) {
     let (mut sc, f) = delegation_fixture();
     dl_setup_join(&mut sc, f);
     let stake_id = a_vault_ids<HeldStake<SUI>>(&mut sc, f)[0];
-    let cap_id = a_vault_ids<HeldDelegateCap>(&mut sc, f)[0];
     dl_exec!(
         &mut sc,
         f,
@@ -1206,7 +1207,7 @@ macro fun unstake_to_treasury($bits: u64) {
         vector[],
         unstake_to_treasury::new<SUI>(stake_id),
         |sc, _ou, treasury, vault, ticket, _clock| {
-            let mut d = dl_delegate(sc, f, held_delegate_addr(f, cap_id));
+            let mut d = dl_delegate(sc, f, a_delegate_addr(f));
             let mut tot = dl_total(sc, f);
             delegation_ops::execute_unstake_to_treasury<SUI>(
                 treasury,
@@ -1230,10 +1231,9 @@ fun unstake_to_treasury_grant() { unstake_to_treasury!(type_permissions::unstake
 #[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
 fun unstake_to_treasury_needs_vault_extract() { unstake_to_treasury!(0) }
 
-macro fun cast_delegate_vote($bits: u64, $scope: vector<TypeName>) {
+macro fun cast_delegate_vote($bits: u64) {
     let (mut sc, f) = delegation_fixture();
     dl_setup_join(&mut sc, f);
-    let cap_id = a_vault_ids<HeldDelegateCap>(&mut sc, f)[0];
     // Both stakes count from the next epoch; then B_DELEGATE submits.
     sc.next_epoch(B_DELEGATE);
     sc.next_tx(B_DELEGATE);
@@ -1266,15 +1266,14 @@ macro fun cast_delegate_vote($bits: u64, $scope: vector<TypeName>) {
         f,
         b"UnderTest",
         $bits,
-        $scope,
-        cast_delegate_vote::new(cap_id, f.b, prop_id, true),
-        |sc, ou, _treasury, vault, ticket, clock| {
+        vector[],
+        cast_delegate_vote::new(object::id_from_address(a_delegate_addr(f)), f.b, prop_id, true),
+        |sc, ou, _treasury, _vault, ticket, clock| {
             let b = sc.take_shared_by_id<OU>(f.b);
             let mut prop = sc.take_shared_by_id<Proposal<UpdateMetadata>>(prop_id);
-            let d = dl_delegate(sc, f, held_delegate_addr(f, cap_id));
+            let d = dl_delegate(sc, f, a_delegate_addr(f));
             delegation_ops::execute_cast_delegate_vote<UpdateMetadata, SUI>(
                 ou,
-                vault,
                 &b,
                 &mut prop,
                 &d,
@@ -1292,19 +1291,37 @@ macro fun cast_delegate_vote($bits: u64, $scope: vector<TypeName>) {
 }
 
 #[test]
-fun cast_delegate_vote_grant() {
-    cast_delegate_vote!(
-        type_permissions::cast_delegate_vote(),
-        type_permissions::held_delegate_cap_scope(),
-    )
+fun cast_delegate_vote_grant() { cast_delegate_vote!(type_permissions::cast_delegate_vote()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun cast_delegate_vote_needs_vault_borrow() { cast_delegate_vote!(0) }
+
+/// A hands its vote in B to itself (the reclaim case): the gate is the same
+/// for any voter.
+macro fun assign_delegate_voter($bits: u64) {
+    let (mut sc, f) = delegation_fixture();
+    dl_setup_join(&mut sc, f);
+    dl_exec!(
+        &mut sc,
+        f,
+        b"UnderTest",
+        $bits,
+        vector[],
+        assign_delegate_voter::new(object::id_from_address(a_delegate_addr(f)), f.a),
+        |sc, ou, _treasury, _vault, ticket, _clock| {
+            let mut d = dl_delegate(sc, f, a_delegate_addr(f));
+            delegation_ops::execute_assign_delegate_voter<SUI>(ou, &mut d, ticket);
+            assert!(staking::bound_voter(&d) == f.a);
+            test_scenario::return_shared(d);
+        },
+    );
+    sc.end();
+}
+
+#[test]
+fun assign_delegate_voter_grant() {
+    assign_delegate_voter!(type_permissions::assign_delegate_voter())
 }
 
 #[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
-fun cast_delegate_vote_needs_vault_borrow() {
-    cast_delegate_vote!(0, type_permissions::held_delegate_cap_scope())
-}
-
-#[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
-fun cast_delegate_vote_needs_scope() {
-    cast_delegate_vote!(type_permissions::cast_delegate_vote(), vector[])
-}
+fun assign_delegate_voter_needs_vault_extract() { assign_delegate_voter!(0) }

@@ -15,6 +15,9 @@
 #         treasury holds exactly 1 SUI again.
 #   A2  a staked OU with 1 SUI in its treasury: the same, each step through
 #       A2's own staked vote.
+#   Bound vote: A's delegate in B is bound to A (no cap object). A cannot vote
+#       with A2's delegate; A hands its vote to A2 (AssignDelegateVoter), after
+#       which A cannot vote with it either; A takes it back.
 #   Old code: D1 unstakes through BASE's staking package (v1 bytecode) after
 #       all of it, and B's total returns to zero.
 #
@@ -243,6 +246,36 @@ expect() { # expect <label> <actual> <expected>
 
 exists() { S object "$1" --json >/dev/null 2>&1; }
 
+binding() { # binding <delegate id> <field>: a field of a bound delegate's Binding
+  local f
+  f=$(S dynamic-field "$1" --json 2>/dev/null | json "((j.dynamicFields||[]).find(d=>
+    d.fieldObject.objectType.includes('::staking::Binding'))||{}).fieldId")
+  if [[ -z "$f" ]]; then echo none; else field "$f" "$2"; fi
+}
+
+ptb_refused() { # ptb_refused <label> <function> <abort code> <ptb args...>: must abort there
+  local label=$1 fn=$2 code=$3 err status
+  shift 3
+  if S ptb "$@" --gas-budget 2000000000 --json >"$LAST" 2>"$WORK/ptb.err"; then
+    status=$(json "j.effects.status.status" <"$LAST")
+    if [[ "$status" == "success" ]]; then
+      fail "$label: succeeded, expected an abort in $fn"
+      return
+    fi
+    err=$(json "JSON.stringify(j.effects.status)" <"$LAST")
+  else
+    # The CLI reports a dry-run abort on stdout or stderr, depending on version.
+    err=$(cat "$LAST" "$WORK/ptb.err")
+  fi
+  # "aborted within function '...::<fn>' ... with code <code>", or MoveAbort(... <fn> ..., <code>).
+  if grep -q "::$fn" <<<"$err" && grep -Eq "with code $code([^0-9]|\$)|[^0-9]$code\) in command" <<<"$err"; then
+    pass "$label refused: $fn aborted with $code"
+  else
+    printf '%s' "$err" >"$WORK/refused.err"
+    fail "$label refused for another reason (full output in $WORK/refused.err): $(tail -c 600 <<<"$err")"
+  fi
+}
+
 # --- B: staked OU, coin SUI, D1 with 0.4 SUI -----------------------------------------
 
 D1_STAKE=400000000
@@ -298,13 +331,18 @@ ptb "A joins B" \
   --move-call "$P2::delegation_ops::execute_join_as_delegate" "<$SUI>" \
   "@$A" "@$TREASURY_A" "@$VAULT_A" "@$REG" "@$TOTAL_B" t
 A_DELEGATE=$(event '::delegation_ops::JoinedAsDelegate' delegate_id)
-A_HELD_CAP=$(event '::delegation_ops::JoinedAsDelegate' held_cap_id)
 A_HELD_STAKE=$(event '::delegation_ops::JoinedAsDelegate' stake_id)
 JOIN_EPOCH=$(tx_epoch)
 expect "A treasury after join" "$(treasury_sui "$TREASURY_A")" 0
 expect "A's delegate weight in B" "$(delegate_power "$A_DELEGATE")" "$FUNDS"
 expect "B total stake" "$(total_power "$TOTAL_B")" "$((D1_STAKE + FUNDS))"
-expect "held cap owner (object, not an account)" "$(field "$A_HELD_CAP" owner | json "Object.keys(j)[0]")" ObjectOwner
+expect "A's delegate is bound to A (principal)" "$(binding "$A_DELEGATE" principal)" "$A"
+expect "A's delegate votes for A (voter)" "$(binding "$A_DELEGATE" voter)" "$A"
+if binding "$A_DELEGATE" issuer | grep -q '::delegation_ops::DelegationAuth'; then
+  pass "A's delegate issuer = delegation_ops::DelegationAuth"
+else
+  fail "A's delegate issuer = $(binding "$A_DELEGATE" issuer)"
+fi
 expect "held stake owner (object, not an account)" "$(field "$A_HELD_STAKE" owner | json "Object.keys(j)[0]")" ObjectOwner
 
 wait_next_epoch "$JOIN_EPOCH"
@@ -322,11 +360,11 @@ expect "B proposal YES weight" "$(field "$PROP" yes_weight)" 0
 
 info "A: CastDelegateVote YES (one PTB)"
 ptb "A votes in B" \
-  --move-call "$P2::cast_delegate_vote::new" "@$A_HELD_CAP" "@$B" "@$PROP" true --assign p \
+  --move-call "$P2::cast_delegate_vote::new" "@$A_DELEGATE" "@$B" "@$PROP" true --assign p \
   --move-call "$FW::board_voting::submit_vote_execute" "<$P2::cast_delegate_vote::CastDelegateVote>" \
   "@$A" none p "@$FREEZE_A" @0x6 --assign t \
   --move-call "$P2::delegation_ops::execute_cast_delegate_vote" "<$UM,$SUI>" \
-  "@$A" "@$VAULT_A" "@$B" "@$PROP" "@$A_DELEGATE" t @0x6
+  "@$A" "@$B" "@$PROP" "@$A_DELEGATE" t @0x6
 # The PTB also carries A's own Board proposal, so match B's events by id.
 expect "weight of A's vote on B's proposal" \
   "$(event_where '::proposal::StakedVoteCast' delegate_id "$A_DELEGATE" weight)" "$FUNDS"
@@ -413,7 +451,6 @@ ptb "A2 votes, executes JoinAsDelegate" \
   --move-call "$P2::delegation_ops::execute_join_as_delegate" "<$SUI>" \
   "@$A2" "@$TREASURY_A2" "@$VAULT_A2" "@$REG" "@$TOTAL_B" t
 A2_DELEGATE=$(event '::delegation_ops::JoinedAsDelegate' delegate_id)
-A2_HELD_CAP=$(event '::delegation_ops::JoinedAsDelegate' held_cap_id)
 A2_HELD_STAKE=$(event '::delegation_ops::JoinedAsDelegate' stake_id)
 expect "A2 treasury after join" "$(treasury_sui "$TREASURY_A2")" 0
 expect "A2's delegate weight in B" "$(delegate_power "$A2_DELEGATE")" "$FUNDS"
@@ -428,16 +465,47 @@ PROP2=$(created '::proposal::Proposal<')
 ptb "D1 votes NO" --move-call "$FW::staked_voting::vote" "<$UM,$SUI>" \
   "@$PROP2" "@$B" "@$D1" "@$D1_CAP" false @0x6
 
+# ENotVoter in armature_staking::staking.
+E_NOT_VOTER=9
+
+info "Bound vote: A's board cannot vote with A2's delegate"
+ptb_refused "A votes with A2's delegate" lend_delegate_cap "$E_NOT_VOTER" \
+  --move-call "$P2::cast_delegate_vote::new" "@$A2_DELEGATE" "@$B" "@$PROP2" true --assign p \
+  --move-call "$FW::board_voting::submit_vote_execute" "<$P2::cast_delegate_vote::CastDelegateVote>" \
+  "@$A" none p "@$FREEZE_A" @0x6 --assign t \
+  --move-call "$P2::delegation_ops::execute_cast_delegate_vote" "<$UM,$SUI>" \
+  "@$A" "@$B" "@$PROP2" "@$A2_DELEGATE" t @0x6
+
+info "Bound vote: A hands its vote in B to A2, then cannot vote with it, then takes it back"
+assign_a() { # assign_a <voter OU>: A's board runs AssignDelegateVoter for A's delegate
+  ptb "A assigns its vote to $1" \
+    --move-call "$P2::assign_delegate_voter::new" "@$A_DELEGATE" "@$1" --assign p \
+    --move-call "$FW::board_voting::submit_vote_execute" "<$P2::assign_delegate_voter::AssignDelegateVoter>" \
+    "@$A" none p "@$FREEZE_A" @0x6 --assign t \
+    --move-call "$P2::delegation_ops::execute_assign_delegate_voter" "<$SUI>" "@$1" "@$A_DELEGATE" t
+}
+assign_a "$A2"
+expect "A's delegate voter after assigning" "$(binding "$A_DELEGATE" voter)" "$A2"
+expect "A's delegate principal after assigning" "$(binding "$A_DELEGATE" principal)" "$A"
+ptb_refused "A votes with its assigned delegate" lend_delegate_cap "$E_NOT_VOTER" \
+  --move-call "$P2::cast_delegate_vote::new" "@$A_DELEGATE" "@$B" "@$PROP2" true --assign p \
+  --move-call "$FW::board_voting::submit_vote_execute" "<$P2::cast_delegate_vote::CastDelegateVote>" \
+  "@$A" none p "@$FREEZE_A" @0x6 --assign t \
+  --move-call "$P2::delegation_ops::execute_cast_delegate_vote" "<$UM,$SUI>" \
+  "@$A" "@$B" "@$PROP2" "@$A_DELEGATE" t @0x6
+assign_a "$A"
+expect "A's delegate voter after taking it back" "$(binding "$A_DELEGATE" voter)" "$A"
+
 info "A2: CastDelegateVote YES through A2's staked vote (default config: early pass)"
 a2_submit "cast" "$P2::cast_delegate_vote::CastDelegateVote" \
-  --move-call "$P2::cast_delegate_vote::new" "@$A2_HELD_CAP" "@$B" "@$PROP2" true
+  --move-call "$P2::cast_delegate_vote::new" "@$A2_DELEGATE" "@$B" "@$PROP2" true
 ptb "A2 votes, executes CastDelegateVote" \
   --move-call "$FW::staked_voting::vote" "<$P2::cast_delegate_vote::CastDelegateVote,$SUI>" \
   "@$A2_PROP" "@$A2" "@$AD" "@$AD_CAP" true @0x6 \
   --move-call "$FW::staked_voting::ticket_from_vote" "<$P2::cast_delegate_vote::CastDelegateVote,$SUI>" \
   "@$A2" "@$A2_PROP" "@$AD" "@$AD_CAP" "@$FREEZE_A2" @0x6 --assign t \
   --move-call "$P2::delegation_ops::execute_cast_delegate_vote" "<$UM,$SUI>" \
-  "@$A2" "@$VAULT_A2" "@$B" "@$PROP2" "@$A2_DELEGATE" t @0x6
+  "@$A2" "@$B" "@$PROP2" "@$A2_DELEGATE" t @0x6
 # The PTB also carries A2's own vote on its CastDelegateVote proposal (the
 # holder's 0.5 SUI), so match B's events by id.
 expect "weight of A2's vote on B's proposal" \

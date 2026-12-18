@@ -10,7 +10,7 @@ that stands in for a third party:
 | `armature_world_bridge` | First-party extension: EVE Frontier world integration (autojoin) | Frequent |
 | `armature_external_type_tests` | Test-only fixture shaped like a third-party integrator (`Rebalance<T>`) | Never published |
 
-`armature_staking` (stakes and delegates for [staked governance](staked-governance.md)) defines no proposal types. It sits below the framework: the framework depends on it, it depends on nothing in Armature, and it is made immutable after audit, so it never upgrades. `armature_proposals` depends on it directly too, for the delegation types, which hold its `HeldStake` and `HeldDelegateCap` in an OU's vault.
+`armature_staking` (stakes and delegates for [staked governance](staked-governance.md)) defines no proposal types. It sits below the framework: the framework depends on it, it depends on nothing in Armature, and it is made immutable after audit, so it never upgrades. `armature_proposals` depends on it directly too, for the delegation types, which keep its `HeldStake` in an OU's vault and register the OU's bound delegates with `delegation_ops::DelegationAuth`.
 
 `armature_token` is the Armature Network Token (ARMNT) and defines no proposal types either. It depends on nothing in Armature and nothing depends on it; an OU manages it through the currency types in `armature_proposals`. See [armature-token.md](armature-token.md).
 

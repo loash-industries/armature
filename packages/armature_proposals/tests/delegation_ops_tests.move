@@ -23,14 +23,13 @@ use armature::proposal::{ExecutionTicket, Proposal};
 use armature::staked_voting;
 use armature::treasury_vault::TreasuryVault;
 use armature::update_metadata::{Self, UpdateMetadata};
+use armature_proposals::assign_delegate_voter::{Self, AssignDelegateVoter};
 use armature_proposals::cast_delegate_vote::{Self, CastDelegateVote};
-use armature_proposals::delegation_ops;
+use armature_proposals::delegation_ops::{Self, DelegationAuth};
 use armature_proposals::delegation_setup;
 use armature_proposals::join_as_delegate::{Self, JoinAsDelegate};
 use armature_proposals::redelegate_stake;
 use armature_proposals::stake_to_delegate::{Self, StakeToDelegate};
-use armature_proposals::subou_ops;
-use armature_proposals::transfer_cap_to_subou::{Self, TransferCapToSubOU};
 use armature_proposals::tribe_setup;
 use armature_proposals::type_permissions;
 use armature_proposals::unstake_to_treasury::{Self, UnstakeToTreasury};
@@ -38,7 +37,6 @@ use armature_staking::staking::{
     Self,
     Delegate,
     DelegateCap,
-    HeldDelegateCap,
     HeldStake,
     StakingRegistry,
     TotalStake
@@ -133,8 +131,11 @@ fun total(sc: &Scenario, reg: ID, scope: ID): TotalStake<SUI> {
     sc.take_shared_by_id<TotalStake<SUI>>(object::id_from_address(addr))
 }
 
-/// The delegate a held cap votes for: its owner is the cap's address.
-fun held_owner(cap_id: ID): address { object::id_to_address(&cap_id) }
+/// The owner address of OU `ou_id`'s bound delegate, in any scope.
+fun ou_owner(ou_id: ID): address { staking::bound_owner<DelegationAuth>(ou_id) }
+
+/// The ID of OU `ou_id`'s bound delegate in `scope`.
+fun ou_delegate_id(reg: ID, scope: ID, ou_id: ID): ID { delegate_id(reg, scope, ou_owner(ou_id)) }
 
 fun power_of(sc: &mut Scenario, reg: ID, scope: ID, owner: address): u64 {
     sc.next_tx(EXEC);
@@ -288,25 +289,23 @@ fun board_join(sc: &mut Scenario, reg: ID, a: ID, scope: ID, clock: &Clock) {
     ts::return_shared(ou);
 }
 
-/// Vote with the held cap `cap_id`, which `ou`'s vault holds, on B's
-/// proposal `prop_id`, through `ticket` (minted by `ou`).
+/// Vote with the delegate `owner` owns in B on B's proposal `prop_id`,
+/// through `ticket` (minted by `ou`).
 fun run_cast(
     sc: &mut Scenario,
     reg: ID,
     ou: &OU,
     b: ID,
     prop_id: ID,
-    cap_id: ID,
+    owner: address,
     ticket: ExecutionTicket<CastDelegateVote>,
     clock: &Clock,
 ) {
-    let vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
     let target = sc.take_shared_by_id<OU>(b);
     let mut prop = sc.take_shared_by_id<Proposal<UpdateMetadata>>(prop_id);
-    let d = delegate(sc, reg, b, held_owner(cap_id));
+    let d = delegate(sc, reg, b, owner);
     delegation_ops::execute_cast_delegate_vote<UpdateMetadata, SUI>(
         ou,
-        &vault,
         &target,
         &mut prop,
         &d,
@@ -314,7 +313,6 @@ fun run_cast(
         clock,
         sc.ctx(),
     );
-    ts::return_shared(vault);
     ts::return_shared(target);
     ts::return_shared(prop);
     ts::return_shared(d);
@@ -329,11 +327,11 @@ fun board_cast(
     approve: bool,
     clock: &Clock,
 ) {
-    let cap_id = only_id<HeldDelegateCap>(sc, a);
     sc.next_tx(MEMBER);
     let mut ou = sc.take_shared_by_id<OU>(a);
-    let t = board_ticket(sc, &mut ou, cast_delegate_vote::new(cap_id, b, prop_id, approve), clock);
-    run_cast(sc, reg, &ou, b, prop_id, cap_id, t, clock);
+    let payload = cast_delegate_vote::new(ou_delegate_id(reg, b, a), b, prop_id, approve);
+    let t = board_ticket(sc, &mut ou, payload, clock);
+    run_cast(sc, reg, &ou, b, prop_id, ou_owner(a), t, clock);
     ts::return_shared(ou);
 }
 
@@ -577,9 +575,8 @@ fun board_ou_stakes_votes_and_returns_to_treasury() {
 
     board_join(&mut sc, reg, a, b, &clock);
     assert!(treasury_balance(&mut sc, a) == 0);
-    let cap_id = only_id<HeldDelegateCap>(&mut sc, a);
     only_id<HeldStake<SUI>>(&mut sc, a);
-    assert!(power_of(&mut sc, reg, b, held_owner(cap_id)) == A_FUNDS);
+    assert!(power_of(&mut sc, reg, b, ou_owner(a)) == A_FUNDS);
     assert!(total_power(&mut sc, reg, b) == D1_STAKE + A_FUNDS);
 
     // The stake counts from the next epoch.
@@ -595,10 +592,10 @@ fun board_ou_stakes_votes_and_returns_to_treasury() {
     assert!(charter_uri(&mut sc, b) == string::utf8(NEW_URI));
 
     // Unstaking returns every token to A's treasury.
-    board_unstake(&mut sc, reg, a, b, held_owner(cap_id), &clock);
+    board_unstake(&mut sc, reg, a, b, ou_owner(a), &clock);
     assert!(treasury_balance(&mut sc, a) == A_FUNDS);
     assert!(vault_ids<HeldStake<SUI>>(&mut sc, a).is_empty());
-    assert!(power_of(&mut sc, reg, b, held_owner(cap_id)) == 0);
+    assert!(power_of(&mut sc, reg, b, ou_owner(a)) == 0);
     assert!(total_power(&mut sc, reg, b) == D1_STAKE);
     assert!(power_of(&mut sc, reg, b, D1) == D1_STAKE);
 
@@ -619,7 +616,7 @@ fun staked_ou_stakes_votes_and_returns_to_treasury() {
 
     staked_join(&mut sc, reg, a, b, &mut clock);
     assert!(treasury_balance(&mut sc, a) == 0);
-    let cap_id = only_id<HeldDelegateCap>(&mut sc, a);
+    let a_in_b = ou_delegate_id(reg, b, a);
 
     sc.next_epoch(EXEC);
     let prop_id = b_submit(&mut sc, reg, b, &clock);
@@ -627,13 +624,13 @@ fun staked_ou_stakes_votes_and_returns_to_treasury() {
 
     // A_DELEGATE holds all of A's stake, so its YES passes A's vote type early
     // and A votes in B at once.
-    a_submit(&mut sc, reg, a, cast_delegate_vote::new(cap_id, b, prop_id, true), &clock);
+    a_submit(&mut sc, reg, a, cast_delegate_vote::new(a_in_b, b, prop_id, true), &clock);
     a_vote_yes<CastDelegateVote>(&mut sc, reg, a, &clock);
     sc.next_tx(A_DELEGATE);
     {
         let mut ou = sc.take_shared_by_id<OU>(a);
         let t = a_ticket<CastDelegateVote>(&mut sc, reg, &mut ou, &clock);
-        run_cast(&mut sc, reg, &ou, b, prop_id, cap_id, t, &clock);
+        run_cast(&mut sc, reg, &ou, b, prop_id, ou_owner(a), t, &clock);
         ts::return_shared(ou);
     };
     let (yes, no, _) = tally(&mut sc, prop_id);
@@ -642,7 +639,7 @@ fun staked_ou_stakes_votes_and_returns_to_treasury() {
     b_finalize_and_execute(&mut sc, b, prop_id, &mut clock);
     assert!(charter_uri(&mut sc, b) == string::utf8(NEW_URI));
 
-    staked_unstake(&mut sc, reg, a, b, held_owner(cap_id), &mut clock);
+    staked_unstake(&mut sc, reg, a, b, ou_owner(a), &mut clock);
     assert!(treasury_balance(&mut sc, a) == A_FUNDS);
     assert!(total_power(&mut sc, reg, b) == D1_STAKE);
     // A's own stake in its own scope is untouched.
@@ -652,15 +649,16 @@ fun staked_ou_stakes_votes_and_returns_to_treasury() {
     sc.end();
 }
 
-#[test]
-/// Committee mode: staked top OU A keeps the stake and moves only the held
-/// cap to its Board Officers SubOU, which votes in B. A still unstakes to its
-/// own treasury.
-fun committee_subou_votes_with_parents_stake() {
-    let mut sc = ts::begin(MEMBER);
-    let mut clock = clock::create_for_testing(sc.ctx());
-    let (reg, b) = setup_b(&mut sc);
+// === Committee mode ===
+
+/// Staked top OU A (its own scope, A_HOLDER staking to A_DELEGATE, funded)
+/// with the stake-moving types and AssignDelegateVoter, and its Board
+/// Officers SubOU (board [OFFICER]) with CastDelegateVote and, so tests can
+/// show it is refused, AssignDelegateVoter. Returns (A, Officers).
+fun setup_committee(sc: &mut Scenario, reg: ID): (ID, ID) {
     sc.next_tx(A_HOLDER);
+    let mut top = delegation_setup::staked_stake_type_inits<SUI>(label());
+    top.push_back(delegation_setup::staked_assign_voter_type_init());
     let (a, officers, _members) = tribe_setup::create_org_configured(
         &governance::init_staked<SUI>(1, 1, 1, vector[]),
         vector[OFFICER],
@@ -673,72 +671,194 @@ fun committee_subou_votes_with_parents_stake() {
         string::utf8(b""),
         FREEZE_ADMIN,
         FREEZE_ADMIN,
-        delegation_setup::staked_stake_type_inits<SUI>(label()),
-        vector[delegation_setup::board_vote_type_init()],
+        top,
+        vector[
+            delegation_setup::board_vote_type_init(),
+            delegation_setup::board_assign_voter_type_init(),
+        ],
         vector[],
         sc.ctx(),
     );
-    stake_into_a(&mut sc, reg, a);
-    fund(&mut sc, a, A_FUNDS);
+    stake_into_a(sc, reg, a);
+    fund(sc, a, A_FUNDS);
+    (a, officers)
+}
+
+/// Staked OU A votes, at AssignDelegateVoter's defaults, to let `voter`
+/// vote with A's delegate in B.
+fun a_assign_voter(sc: &mut Scenario, reg: ID, a: ID, b: ID, voter: ID, clock: &mut Clock) {
+    let payload = assign_delegate_voter::new(ou_delegate_id(reg, b, a), voter);
+    a_pass_at_deadline(sc, reg, a, payload, DAY, clock);
+    sc.next_tx(A_DELEGATE);
+    let mut ou = sc.take_shared_by_id<OU>(a);
+    let t = a_ticket<AssignDelegateVoter>(sc, reg, &mut ou, clock);
+    let mut d = delegate(sc, reg, b, ou_owner(a));
+    if (voter == a) {
+        delegation_ops::execute_assign_delegate_voter<SUI>(&ou, &mut d, t);
+    } else {
+        let v = sc.take_shared_by_id<OU>(voter);
+        delegation_ops::execute_assign_delegate_voter<SUI>(&v, &mut d, t);
+        ts::return_shared(v);
+    };
+    ts::return_shared(d);
+    ts::return_shared(ou);
+}
+
+/// The Officers' board votes, through CastDelegateVote, with A's delegate in B.
+fun officers_cast(
+    sc: &mut Scenario,
+    reg: ID,
+    officers: ID,
+    a: ID,
+    b: ID,
+    prop_id: ID,
+    clock: &Clock,
+) {
+    sc.next_tx(OFFICER);
+    let mut off = sc.take_shared_by_id<OU>(officers);
+    let payload = cast_delegate_vote::new(ou_delegate_id(reg, b, a), b, prop_id, true);
+    let t = board_ticket(sc, &mut off, payload, clock);
+    run_cast(sc, reg, &off, b, prop_id, ou_owner(a), t, clock);
+    ts::return_shared(off);
+}
+
+/// A, staked, votes directly with its delegate in B: A_DELEGATE holds all of
+/// A's stake, so its YES passes CastDelegateVote early.
+fun a_cast(sc: &mut Scenario, reg: ID, a: ID, b: ID, prop_id: ID, clock: &Clock) {
+    let payload = cast_delegate_vote::new(ou_delegate_id(reg, b, a), b, prop_id, true);
+    a_submit(sc, reg, a, payload, clock);
+    a_vote_yes<CastDelegateVote>(sc, reg, a, clock);
+    sc.next_tx(A_DELEGATE);
+    let mut ou = sc.take_shared_by_id<OU>(a);
+    let t = a_ticket<CastDelegateVote>(sc, reg, &mut ou, clock);
+    run_cast(sc, reg, &ou, b, prop_id, ou_owner(a), t, clock);
+    ts::return_shared(ou);
+}
+
+#[test]
+/// Committee mode: staked top OU A keeps the stake and hands only the vote
+/// to its Board Officers SubOU, which votes in B. A still unstakes to its
+/// own treasury, and takes the vote back.
+fun committee_subou_votes_with_parents_stake() {
+    let mut sc = ts::begin(MEMBER);
+    let mut clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let (a, officers) = setup_committee(&mut sc, reg);
     sc.next_epoch(EXEC);
 
     staked_join(&mut sc, reg, a, b, &mut clock);
-    let cap_id = only_id<HeldDelegateCap>(&mut sc, a);
-
-    // Move the held cap to the Officers (staked controller defaults: 50%
-    // turnout, 80%, 1-day delay).
-    a_pass_at_deadline(
-        &mut sc,
-        reg,
-        a,
-        transfer_cap_to_subou::new(cap_id, officers),
-        DAY,
-        &mut clock,
-    );
-    sc.next_tx(A_DELEGATE);
+    a_assign_voter(&mut sc, reg, a, b, officers, &mut clock);
+    sc.next_tx(EXEC);
     {
-        let mut a_ou = sc.take_shared_by_id<OU>(a);
-        let t = a_ticket<TransferCapToSubOU>(&mut sc, reg, &mut a_ou, &clock);
-        let off = sc.take_shared_by_id<OU>(officers);
-        let mut src = sc.take_shared_by_id<CapabilityVault>(a_ou.capability_vault_id());
-        let mut dst = sc.take_shared_by_id<CapabilityVault>(off.capability_vault_id());
-        subou_ops::execute_transfer_cap<HeldDelegateCap>(&mut src, &mut dst, &off, t);
-        ts::return_shared(a_ou);
-        ts::return_shared(off);
-        ts::return_shared(src);
-        ts::return_shared(dst);
+        let d = delegate(&sc, reg, b, ou_owner(a));
+        assert!(staking::bound_principal(&d) == a);
+        assert!(staking::bound_voter(&d) == officers);
+        ts::return_shared(d);
     };
-    assert!(vault_ids<HeldDelegateCap>(&mut sc, a).is_empty());
-    assert!(only_id<HeldDelegateCap>(&mut sc, officers) == cap_id);
-    assert!(only_id<HeldStake<SUI>>(&mut sc, a) != cap_id);
+    // The stake never left A.
+    only_id<HeldStake<SUI>>(&mut sc, a);
+    assert!(vault_ids<HeldStake<SUI>>(&mut sc, officers).is_empty());
 
     sc.next_epoch(EXEC);
     let prop_id = b_submit(&mut sc, reg, b, &clock);
     d1_vote(&mut sc, reg, b, prop_id, false, &clock);
-    sc.next_tx(OFFICER);
-    {
-        let mut off = sc.take_shared_by_id<OU>(officers);
-        let t = board_ticket(
-            &mut sc,
-            &mut off,
-            cast_delegate_vote::new(cap_id, b, prop_id, true),
-            &clock,
-        );
-        run_cast(&mut sc, reg, &off, b, prop_id, cap_id, t, &clock);
-        ts::return_shared(off);
-    };
+    officers_cast(&mut sc, reg, officers, a, b, prop_id, &clock);
     let (yes, _, _) = tally(&mut sc, prop_id);
     assert!(yes == A_FUNDS);
 
     b_finalize_and_execute(&mut sc, b, prop_id, &mut clock);
     assert!(charter_uri(&mut sc, b) == string::utf8(NEW_URI));
 
-    staked_unstake(&mut sc, reg, a, b, held_owner(cap_id), &mut clock);
+    // A takes the vote back, then unstakes to its own treasury.
+    a_assign_voter(&mut sc, reg, a, b, a, &mut clock);
+    sc.next_tx(EXEC);
+    {
+        let d = delegate(&sc, reg, b, ou_owner(a));
+        assert!(staking::bound_voter(&d) == a);
+        ts::return_shared(d);
+    };
+    staked_unstake(&mut sc, reg, a, b, ou_owner(a), &mut clock);
     assert!(treasury_balance(&mut sc, a) == A_FUNDS);
     assert!(treasury_balance(&mut sc, officers) == 0);
 
     clock.destroy_for_testing();
     sc.end();
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+/// The Officers hold A's vote but cannot pass it on: only A can.
+fun committee_cannot_reassign_parents_vote() {
+    let mut sc = ts::begin(MEMBER);
+    let mut clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let (a, officers) = setup_committee(&mut sc, reg);
+    sc.next_epoch(EXEC);
+    staked_join(&mut sc, reg, a, b, &mut clock);
+    a_assign_voter(&mut sc, reg, a, b, officers, &mut clock);
+
+    sc.next_tx(OFFICER);
+    let mut off = sc.take_shared_by_id<OU>(officers);
+    let payload = assign_delegate_voter::new(ou_delegate_id(reg, b, a), officers);
+    let t = board_ticket(&mut sc, &mut off, payload, &clock);
+    let mut d = delegate(&sc, reg, b, ou_owner(a));
+    delegation_ops::execute_assign_delegate_voter<SUI>(&off, &mut d, t);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENotVoter)]
+/// While the Officers hold A's vote, A cannot vote with it directly.
+fun parent_cannot_vote_while_assigned() {
+    let mut sc = ts::begin(MEMBER);
+    let mut clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let (a, officers) = setup_committee(&mut sc, reg);
+    sc.next_tx(A_HOLDER);
+    {
+        // A needs CastDelegateVote for this test.
+        let mut ou = sc.take_shared_by_id<OU>(a);
+        ou.test_enable_type<CastDelegateVote>(
+            b"CastDelegateVote".to_ascii_string(),
+            delegation_setup::staked_vote_config(),
+        );
+        ts::return_shared(ou);
+    };
+    sc.next_epoch(EXEC);
+    staked_join(&mut sc, reg, a, b, &mut clock);
+    a_assign_voter(&mut sc, reg, a, b, officers, &mut clock);
+    sc.next_epoch(EXEC);
+    let prop_id = b_submit(&mut sc, reg, b, &clock);
+    a_cast(&mut sc, reg, a, b, prop_id, &clock);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENotVoter)]
+/// Once A takes the vote back, the Officers cannot vote with it.
+fun committee_cannot_vote_after_reclaim() {
+    let mut sc = ts::begin(MEMBER);
+    let mut clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let (a, officers) = setup_committee(&mut sc, reg);
+    sc.next_epoch(EXEC);
+    staked_join(&mut sc, reg, a, b, &mut clock);
+    a_assign_voter(&mut sc, reg, a, b, officers, &mut clock);
+    a_assign_voter(&mut sc, reg, a, b, a, &mut clock);
+    sc.next_epoch(EXEC);
+    let prop_id = b_submit(&mut sc, reg, b, &clock);
+    officers_cast(&mut sc, reg, officers, a, b, prop_id, &clock);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = delegation_ops::EOwnScope)]
+/// A cannot hand its vote in B to B itself.
+fun assign_vote_to_target_ou_aborts() {
+    let mut sc = ts::begin(MEMBER);
+    let mut clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let (a, _officers) = setup_committee(&mut sc, reg);
+    sc.next_epoch(EXEC);
+    staked_join(&mut sc, reg, a, b, &mut clock);
+    a_assign_voter(&mut sc, reg, a, b, b, &mut clock);
+    abort 0
 }
 
 #[test]
@@ -779,7 +899,6 @@ fun stake_to_delegate_redelegate_and_unstake() {
         ts::return_shared(tot);
     };
     assert!(power_of(&mut sc, reg, b, D1) == D1_STAKE + A_FUNDS);
-    assert!(vault_ids<HeldDelegateCap>(&mut sc, a).is_empty());
 
     let stake_id = only_id<HeldStake<SUI>>(&mut sc, a);
     sc.next_tx(MEMBER);
@@ -866,7 +985,7 @@ fun vote_after_targets_deadline_aborts() {
 }
 
 #[test, expected_failure(abort_code = delegation_ops::EDelegateMismatch)]
-/// The held cap only votes for its own delegate, never for one passed in.
+/// The vote uses only the delegate the payload names, never one passed in.
 fun vote_with_another_delegate_aborts() {
     let mut sc = ts::begin(MEMBER);
     let clock = clock::create_for_testing(sc.ctx());
@@ -875,29 +994,60 @@ fun vote_with_another_delegate_aborts() {
     board_join(&mut sc, reg, a, b, &clock);
     sc.next_epoch(EXEC);
     let prop_id = b_submit(&mut sc, reg, b, &clock);
-    let cap_id = only_id<HeldDelegateCap>(&mut sc, a);
     sc.next_tx(MEMBER);
     let mut ou = sc.take_shared_by_id<OU>(a);
-    let t = board_ticket(
-        &mut sc,
-        &mut ou,
-        cast_delegate_vote::new(cap_id, b, prop_id, true),
-        &clock,
-    );
-    let vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
-    let target = sc.take_shared_by_id<OU>(b);
-    let mut prop = sc.take_shared_by_id<Proposal<UpdateMetadata>>(prop_id);
-    let d1 = delegate(&sc, reg, b, D1);
-    delegation_ops::execute_cast_delegate_vote<UpdateMetadata, SUI>(
-        &ou,
-        &vault,
-        &target,
-        &mut prop,
-        &d1,
-        t,
-        &clock,
-        sc.ctx(),
-    );
+    let payload = cast_delegate_vote::new(ou_delegate_id(reg, b, a), b, prop_id, true);
+    let t = board_ticket(&mut sc, &mut ou, payload, &clock);
+    run_cast(&mut sc, reg, &ou, b, prop_id, D1, t, &clock);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENotBound)]
+/// An OU cannot vote with an account's delegate, even one its board names.
+fun vote_with_account_delegate_aborts() {
+    let mut sc = ts::begin(MEMBER);
+    let clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let a = setup_board_a(&mut sc, vector[MEMBER]);
+    sc.next_epoch(EXEC);
+    let prop_id = b_submit(&mut sc, reg, b, &clock);
+    sc.next_tx(MEMBER);
+    let mut ou = sc.take_shared_by_id<OU>(a);
+    let payload = cast_delegate_vote::new(delegate_id(reg, b, D1), b, prop_id, true);
+    let t = board_ticket(&mut sc, &mut ou, payload, &clock);
+    run_cast(&mut sc, reg, &ou, b, prop_id, D1, t, &clock);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENotVoter)]
+/// An OU cannot vote with another OU's delegate: each votes only its own.
+fun vote_with_another_ous_delegate_aborts() {
+    let mut sc = ts::begin(MEMBER);
+    let clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let a = setup_board_a(&mut sc, vector[MEMBER]);
+    let c = setup_board_a(&mut sc, vector[MEMBER]);
+    board_join(&mut sc, reg, c, b, &clock);
+    sc.next_epoch(EXEC);
+    let prop_id = b_submit(&mut sc, reg, b, &clock);
+    sc.next_tx(MEMBER);
+    let mut ou = sc.take_shared_by_id<OU>(a);
+    let payload = cast_delegate_vote::new(ou_delegate_id(reg, b, c), b, prop_id, true);
+    let t = board_ticket(&mut sc, &mut ou, payload, &clock);
+    run_cast(&mut sc, reg, &ou, b, prop_id, ou_owner(c), t, &clock);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::EDelegateExists)]
+/// An OU has one delegate per scope: a second join aborts.
+fun second_join_in_same_scope_aborts() {
+    let mut sc = ts::begin(MEMBER);
+    let clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let a = setup_board_a(&mut sc, vector[MEMBER]);
+    fund(&mut sc, a, A_FUNDS);
+    board_join(&mut sc, reg, a, b, &clock);
+    board_join(&mut sc, reg, a, b, &clock);
     abort 0
 }
 
@@ -910,12 +1060,12 @@ fun vote_on_other_proposal_than_voted_aborts() {
     board_join(&mut sc, reg, a, b, &clock);
     sc.next_epoch(EXEC);
     let prop_id = b_submit(&mut sc, reg, b, &clock);
-    let cap_id = only_id<HeldDelegateCap>(&mut sc, a);
     sc.next_tx(MEMBER);
     let voted = object::id_from_address(@0xBAD);
     let mut ou = sc.take_shared_by_id<OU>(a);
-    let t = board_ticket(&mut sc, &mut ou, cast_delegate_vote::new(cap_id, b, voted, true), &clock);
-    run_cast(&mut sc, reg, &ou, b, prop_id, cap_id, t, &clock);
+    let payload = cast_delegate_vote::new(ou_delegate_id(reg, b, a), b, voted, true);
+    let t = board_ticket(&mut sc, &mut ou, payload, &clock);
+    run_cast(&mut sc, reg, &ou, b, prop_id, ou_owner(a), t, &clock);
     abort 0
 }
 
@@ -928,21 +1078,14 @@ fun vote_naming_own_ou_aborts() {
     board_join(&mut sc, reg, a, b, &clock);
     sc.next_epoch(EXEC);
     let prop_id = b_submit(&mut sc, reg, b, &clock);
-    let cap_id = only_id<HeldDelegateCap>(&mut sc, a);
     sc.next_tx(MEMBER);
     let mut ou = sc.take_shared_by_id<OU>(a);
-    let t = board_ticket(
-        &mut sc,
-        &mut ou,
-        cast_delegate_vote::new(cap_id, a, prop_id, true),
-        &clock,
-    );
-    let vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
+    let payload = cast_delegate_vote::new(ou_delegate_id(reg, b, a), a, prop_id, true);
+    let t = board_ticket(&mut sc, &mut ou, payload, &clock);
     let mut prop = sc.take_shared_by_id<Proposal<UpdateMetadata>>(prop_id);
-    let d = delegate(&sc, reg, b, held_owner(cap_id));
+    let d = delegate(&sc, reg, b, ou_owner(a));
     delegation_ops::execute_cast_delegate_vote<UpdateMetadata, SUI>(
         &ou,
-        &vault,
         &ou,
         &mut prop,
         &d,
@@ -1033,16 +1176,7 @@ fun one_member_of_two_cannot_vote_alone() {
         ),
         &clock,
     );
-    run_cast(
-        &mut sc,
-        reg,
-        &ou,
-        b,
-        object::id_from_address(@0x9),
-        object::id_from_address(@0xCA),
-        t,
-        &clock,
-    );
+    run_cast(&mut sc, reg, &ou, b, object::id_from_address(@0x9), ou_owner(a), t, &clock);
     abort 0
 }
 
@@ -1056,7 +1190,7 @@ fun default_configs() {
     assert!(bv.quorum() == 5_001 && bv.approval_threshold() == 8_000);
     assert!(bv.expiry_ms() == 2 * DAY && bv.execution_delay_ms() == 0);
     assert!(bv.permissions() == type_permissions::cast_delegate_vote());
-    assert!(bv.borrow_scope() == type_permissions::held_delegate_cap_scope());
+    assert!(bv.borrow_scope().is_empty());
 
     let sv = delegation_setup::staked_vote_config();
     assert!(sv.quorum() == 1_000 && sv.approval_threshold() == 8_000);
@@ -1072,8 +1206,8 @@ fun default_configs() {
     assert!(bm.quorum() == 5_001 && bm.approval_threshold() == 8_000);
     assert!(bm.execution_delay_ms() == 0);
 
-    assert!(delegation_setup::board_type_inits<SUI>(label()).length() == 5);
-    assert!(delegation_setup::staked_type_inits<SUI>(label()).length() == 5);
+    assert!(delegation_setup::board_type_inits<SUI>(label()).length() == 6);
+    assert!(delegation_setup::staked_type_inits<SUI>(label()).length() == 6);
 }
 
 #[test]

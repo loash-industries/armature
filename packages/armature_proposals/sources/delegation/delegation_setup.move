@@ -15,18 +15,20 @@
 /// | Board | majority, 80%, 2-day window, no delay | as soon as a majority signs |
 /// | Staked | 10% turnout, 80%, 3-day window, no delay, early pass | 3 days, sooner on early pass |
 ///
-/// A staked OU that needs to answer faster keeps its `HeldDelegateCap` in a
-/// Board SubOU that votes for it (`board_vote_type_init` on the SubOU, the
-/// cap moved with `TransferCapToSubOU`) and keeps the stake itself, or
-/// redelegates its stake to a delegate it trusts.
+/// A staked OU that needs to answer faster hands its delegate's vote to a
+/// Board SubOU (`board_vote_type_init` on the SubOU, the vote moved with
+/// `AssignDelegateVoter`) and keeps the stake itself, or redelegates its
+/// stake to a delegate it trusts.
 ///
-/// The types that move funds (join, stake, redelegate, unstake) keep the
-/// usual pace for each governance type: a Board majority, or 10% turnout and
-/// a 1-day delay on a staked OU so holders see a decision before it runs.
+/// The types that move funds or the vote (join, stake, redelegate, unstake,
+/// assign) keep the usual pace for each governance type: a Board majority,
+/// or 10% turnout and a 1-day delay on a staked OU so holders see a decision
+/// before it runs.
 module armature_proposals::delegation_setup;
 
 use armature::ou::{Self, ProposalTypeInit};
 use armature::proposal::{Self, ProposalConfig};
+use armature_proposals::assign_delegate_voter::AssignDelegateVoter;
 use armature_proposals::cast_delegate_vote::CastDelegateVote;
 use armature_proposals::join_as_delegate::JoinAsDelegate;
 use armature_proposals::redelegate_stake::RedelegateStake;
@@ -50,11 +52,12 @@ const STAKED_MANAGE_DELAY_MS: u64 = 86_400_000; // 1 day
 
 /// Every delegation type for coin `T` on a Board OU. `coin_label` names `T`
 /// in the display keys, e.g. "SUI" gives "JoinAsDelegate<SUI>". Enables
-/// CastDelegateVote too, so call it once per OU; for a second coin use
-/// `board_stake_type_inits`.
+/// CastDelegateVote and AssignDelegateVoter too, so call it once per OU; for
+/// a second coin use `board_stake_type_inits`.
 public fun board_type_inits<T>(coin_label: String): vector<ProposalTypeInit> {
     let mut v = board_stake_type_inits<T>(coin_label);
     v.push_back(board_vote_type_init());
+    v.push_back(board_assign_voter_type_init());
     v
 }
 
@@ -66,9 +69,14 @@ public fun board_stake_type_inits<T>(coin_label: String): vector<ProposalTypeIni
 
 /// CastDelegateVote on a Board OU: a majority of the board, 80% approval, a
 /// 2-day window, no delay. Also the type a Board SubOU needs to vote with a
-/// held cap its staked parent moved to it.
+/// delegate its staked parent assigned to it.
 public fun board_vote_type_init(): ProposalTypeInit {
     ou::new_type_init<CastDelegateVote>(b"CastDelegateVote".to_ascii_string(), board_vote_config())
+}
+
+/// AssignDelegateVoter on a Board OU, at the pace of the stake-moving types.
+public fun board_assign_voter_type_init(): ProposalTypeInit {
+    assign_voter_type_init(board_manage_config())
 }
 
 // === Staked ===
@@ -78,6 +86,7 @@ public fun board_vote_type_init(): ProposalTypeInit {
 public fun staked_type_inits<T>(coin_label: String): vector<ProposalTypeInit> {
     let mut v = staked_stake_type_inits<T>(coin_label);
     v.push_back(staked_vote_type_init());
+    v.push_back(staked_assign_voter_type_init());
     v
 }
 
@@ -93,6 +102,12 @@ public fun staked_vote_type_init(): ProposalTypeInit {
     ou::new_type_init<CastDelegateVote>(b"CastDelegateVote".to_ascii_string(), staked_vote_config())
 }
 
+/// AssignDelegateVoter on a staked OU, at the pace of the stake-moving types:
+/// 10% turnout, 80% approval, a 7-day window, a 1-day delay.
+public fun staked_assign_voter_type_init(): ProposalTypeInit {
+    assign_voter_type_init(staked_manage_config())
+}
+
 // === Configs ===
 
 /// Base config of the types that move stake on a Board OU (no bits).
@@ -100,7 +115,7 @@ public fun board_manage_config(): ProposalConfig {
     proposal::new_config(BOARD_MAJORITY_QUORUM, APPROVAL_THRESHOLD, 0, MANAGE_EXPIRY_MS, 0, 0)
 }
 
-/// CastDelegateVote's config on a Board OU, with its bits and scope.
+/// CastDelegateVote's config on a Board OU, with its bits.
 public fun board_vote_config(): ProposalConfig {
     vote_grant(
         proposal::new_config(
@@ -126,7 +141,7 @@ public fun staked_manage_config(): ProposalConfig {
     )
 }
 
-/// CastDelegateVote's config on a staked OU, with its bits and scope.
+/// CastDelegateVote's config on a staked OU, with its bits.
 public fun staked_vote_config(): ProposalConfig {
     vote_grant(proposal::new_config(
         STAKED_QUORUM,
@@ -141,9 +156,14 @@ public fun staked_vote_config(): ProposalConfig {
 // === Internal ===
 
 fun vote_grant(config: ProposalConfig): ProposalConfig {
-    config
-        .with_permissions(type_permissions::cast_delegate_vote())
-        .with_borrow_scope(type_permissions::held_delegate_cap_scope())
+    config.with_permissions(type_permissions::cast_delegate_vote())
+}
+
+fun assign_voter_type_init(base: ProposalConfig): ProposalTypeInit {
+    ou::new_type_init<AssignDelegateVoter>(
+        b"AssignDelegateVoter".to_ascii_string(),
+        base.with_permissions(type_permissions::assign_delegate_voter()),
+    )
 }
 
 /// The four stake-moving types for `T`, each on `base` with its own bits and
