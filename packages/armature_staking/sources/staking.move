@@ -49,6 +49,8 @@ const EScopeExists: u64 = 5;
 /// `register_delegate` by an address that already has a delegate for the coin
 /// in that scope.
 const EDelegateExists: u64 = 6;
+/// `return_delegate_cap` given a `DelegateCap` other than the one its loan lent.
+const ELoanMismatch: u64 = 7;
 
 // === Constants ===
 
@@ -118,6 +120,33 @@ public struct DelegateCap has key {
     delegate: ID,
 }
 
+/// A stake an object holds: the same position as a `Stake`, with `store`, so
+/// an OU's capability vault can keep it. Counts toward its delegate and its
+/// scope's total exactly like a `Stake`.
+public struct HeldStake<phantom T> has key, store {
+    id: UID,
+    balance: Balance<T>,
+    delegate: ID,
+}
+
+/// The right to vote with one delegate's weight, in a form an object can
+/// hold (`store`). Made only by `register_held_delegate*`, whose delegate's
+/// owner (its derivation key) is this cap's own address, so no account can
+/// hold that delegate's `DelegateCap`. Whoever holds this cap can vote with
+/// the delegate through `lend_delegate_cap`; unlike `DelegateCap` it can
+/// change hands, and stakers who delegate to it trust its holder.
+public struct HeldDelegateCap has key, store {
+    id: UID,
+    delegate: ID,
+}
+
+/// Hot potato from `lend_delegate_cap`. `return_delegate_cap` consumes it
+/// with the `DelegateCap` it lent, in the same transaction.
+public struct DelegateCapLoan {
+    held_cap: ID,
+    lent_cap: ID,
+}
+
 // === Events ===
 
 public struct ScopeInitialized has copy, drop {
@@ -162,6 +191,19 @@ public struct Unstaked has copy, drop {
     scope: ID,
     holder: address,
     amount: u64,
+}
+
+/// Emitted with `DelegateRegistered` when the delegate's voting right is a
+/// `HeldDelegateCap`. Its `owner` there is the cap's address.
+public struct HeldDelegateRegistered has copy, drop {
+    delegate_id: ID,
+    held_cap_id: ID,
+}
+
+/// Emitted with `Staked` when the position is a `HeldStake`. Its `holder`
+/// there is the stake's own address, since no account owns it.
+public struct HeldStakeCreated has copy, drop {
+    stake_id: ID,
 }
 
 // === Init ===
@@ -320,6 +362,151 @@ public fun unstake<T>(
     coin::from_balance(balance, ctx)
 }
 
+// === Held stakes and delegates ===
+//
+// The same positions as above, for objects (an OU's capability vault) rather
+// than accounts. They read and write the same delegate and total power as
+// `Stake` and `DelegateCap` do, through the same `increase` / `decrease`, so
+// `power_at` and `total_at` cannot tell them apart. Nothing above changed to
+// add them.
+
+/// Share a new `Delegate<T>` for `scope` whose owner is the returned cap's
+/// own address. The caller decides where the cap goes.
+public fun register_held_delegate<T>(
+    registry: &mut StakingRegistry,
+    scope: ID,
+    ctx: &mut TxContext,
+): HeldDelegateCap {
+    let (delegate, cap) = new_held_delegate<T>(registry, scope, ctx);
+    transfer::share_object(delegate);
+    cap
+}
+
+/// `register_held_delegate` for `total`'s scope, then stake `coin` to the
+/// new delegate before it is shared, all in one call: a delegate shared in a
+/// transaction cannot be passed to a later command of that transaction.
+public fun register_held_delegate_with_stake<T>(
+    registry: &mut StakingRegistry,
+    total: &mut TotalStake<T>,
+    coin: Coin<T>,
+    ctx: &mut TxContext,
+): (HeldDelegateCap, HeldStake<T>) {
+    let (mut delegate, cap) = new_held_delegate<T>(registry, total.scope, ctx);
+    let stake = new_held_stake(&mut delegate, total, coin, ctx);
+    transfer::share_object(delegate);
+    (cap, stake)
+}
+
+/// Lock `coin` in a new `HeldStake` pointing at `delegate`, returned to the
+/// caller. Adds its amount to the delegate's weight and to the scope's total.
+/// Aborts unless the delegate and the total share a scope.
+public fun stake_held<T>(
+    delegate: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
+    coin: Coin<T>,
+    ctx: &mut TxContext,
+): HeldStake<T> {
+    new_held_stake(delegate, total, coin, ctx)
+}
+
+/// `add_stake` for a `HeldStake`.
+public fun add_stake_held<T>(
+    stake: &mut HeldStake<T>,
+    delegate: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
+    coin: Coin<T>,
+    ctx: &TxContext,
+) {
+    assert!(stake.delegate == object::id(delegate), EWrongDelegate);
+    assert!(delegate.scope == total.scope, EScopeMismatch);
+    let amount = coin.value();
+    assert!(amount > 0, EZeroAmount);
+    let now = ctx.epoch();
+    increase(&mut delegate.power, &mut delegate.history, amount, now);
+    increase(&mut total.power, &mut total.history, amount, now);
+    stake.balance.join(coin.into_balance());
+    event::emit(StakeAdded {
+        stake_id: object::id(stake),
+        delegate_id: stake.delegate,
+        amount,
+        new_amount: stake.balance.value(),
+    });
+}
+
+/// `redelegate` for a `HeldStake`: move its weight from `from` (its current
+/// delegate) to `to`, a delegate of the same scope.
+public fun redelegate_held<T>(
+    stake: &mut HeldStake<T>,
+    from: &mut Delegate<T>,
+    to: &mut Delegate<T>,
+    ctx: &TxContext,
+) {
+    assert!(stake.delegate == object::id(from), EWrongDelegate);
+    assert!(from.scope == to.scope, EScopeMismatch);
+    let to_id = object::id(to);
+    let amount = stake.balance.value();
+    let now = ctx.epoch();
+    decrease(&mut from.power, &mut from.history, amount, now);
+    increase(&mut to.power, &mut to.history, amount, now);
+    let from_id = stake.delegate;
+    stake.delegate = to_id;
+    event::emit(Redelegated {
+        stake_id: object::id(stake),
+        from_delegate_id: from_id,
+        to_delegate_id: to_id,
+        amount,
+    });
+}
+
+/// `unstake` for a `HeldStake`: return its tokens and delete it. Instant,
+/// with the same checks and the same saturating subtraction as `unstake`, so
+/// it cannot abort on any state its delegate and total can reach.
+public fun unstake_held<T>(
+    stake: HeldStake<T>,
+    delegate: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
+    ctx: &mut TxContext,
+): Coin<T> {
+    assert!(stake.delegate == object::id(delegate), EWrongDelegate);
+    assert!(delegate.scope == total.scope, EScopeMismatch);
+    let HeldStake { id, balance, delegate: delegate_id } = stake;
+    let amount = balance.value();
+    let now = ctx.epoch();
+    decrease(&mut delegate.power, &mut delegate.history, amount, now);
+    decrease(&mut total.power, &mut total.history, amount, now);
+    event::emit(Unstaked {
+        stake_id: id.to_inner(),
+        delegate_id,
+        scope: delegate.scope,
+        holder: id.to_address(),
+        amount,
+    });
+    id.delete();
+    coin::from_balance(balance, ctx)
+}
+
+/// Lend a `DelegateCap` for `held`'s delegate, for this transaction only:
+/// pass it to the framework's staked entry points by reference, then give it
+/// back with the loan to `return_delegate_cap`. It has `key` only and the
+/// loan has no abilities, so neither can be kept, transferred or dropped.
+public fun lend_delegate_cap(
+    held: &HeldDelegateCap,
+    ctx: &mut TxContext,
+): (DelegateCap, DelegateCapLoan) {
+    let cap = DelegateCap { id: object::new(ctx), delegate: held.delegate };
+    let loan = DelegateCapLoan { held_cap: object::id(held), lent_cap: object::id(&cap) };
+    (cap, loan)
+}
+
+/// Destroy a lent `DelegateCap` and its loan. Aborts with ELoanMismatch for
+/// any other `DelegateCap`, so no account's cap can be destroyed this way.
+public fun return_delegate_cap(cap: DelegateCap, loan: DelegateCapLoan) {
+    let DelegateCapLoan { held_cap: _, lent_cap } = loan;
+    assert!(object::id(&cap) == lent_cap, ELoanMismatch);
+    let DelegateCap { id, delegate: _ } = cap;
+    id.delete();
+}
+
 // === Weights ===
 
 /// A delegate's weight for snapshot epoch `snapshot`: the lowest value at the
@@ -367,6 +554,15 @@ public fun stake_amount<T>(self: &Stake<T>): u64 { self.balance.value() }
 
 public fun stake_delegate<T>(self: &Stake<T>): ID { self.delegate }
 
+public fun held_stake_amount<T>(self: &HeldStake<T>): u64 { self.balance.value() }
+
+public fun held_stake_delegate<T>(self: &HeldStake<T>): ID { self.delegate }
+
+public fun held_cap_delegate(self: &HeldDelegateCap): ID { self.delegate }
+
+/// The held cap a loan was taken against.
+public fun loan_held_cap(self: &DelegateCapLoan): ID { self.held_cap }
+
 /// Whether a `TotalStake<T>` exists for `scope`.
 public fun scope_exists<T>(registry: &StakingRegistry, scope: ID): bool {
     derived_object::exists(&registry.id, TotalStakeKey<T> { scope })
@@ -413,6 +609,70 @@ fun new_stake<T>(
         holder: ctx.sender(),
         amount,
     });
+    stake
+}
+
+/// An unshared `Delegate<T>` for `scope` and its `HeldDelegateCap`. The
+/// delegate's owner is the cap's address, which is fresh, so no account and
+/// no other cap can already hold that derivation key.
+fun new_held_delegate<T>(
+    registry: &mut StakingRegistry,
+    scope: ID,
+    ctx: &mut TxContext,
+): (Delegate<T>, HeldDelegateCap) {
+    let cap_uid = object::new(ctx);
+    let owner = cap_uid.to_address();
+    let key = DelegateKey<T> { scope, owner };
+    assert!(!derived_object::exists(&registry.id, key), EDelegateExists);
+    let delegate = Delegate<T> {
+        id: derived_object::claim(&mut registry.id, key),
+        scope,
+        owner,
+        power: 0,
+        history: vector[],
+    };
+    let delegate_id = object::id(&delegate);
+    let cap = HeldDelegateCap { id: cap_uid, delegate: delegate_id };
+    let held_cap_id = object::id(&cap);
+    event::emit(DelegateRegistered {
+        delegate_id,
+        cap_id: held_cap_id,
+        coin: type_name::with_defining_ids<T>(),
+        scope,
+        owner,
+    });
+    event::emit(HeldDelegateRegistered { delegate_id, held_cap_id });
+    (delegate, cap)
+}
+
+/// `new_stake` for a `HeldStake`.
+fun new_held_stake<T>(
+    delegate: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
+    coin: Coin<T>,
+    ctx: &mut TxContext,
+): HeldStake<T> {
+    assert!(delegate.scope == total.scope, EScopeMismatch);
+    let amount = coin.value();
+    assert!(amount > 0, EZeroAmount);
+    let now = ctx.epoch();
+    increase(&mut delegate.power, &mut delegate.history, amount, now);
+    increase(&mut total.power, &mut total.history, amount, now);
+    let delegate_id = object::id(delegate);
+    let stake = HeldStake {
+        id: object::new(ctx),
+        balance: coin.into_balance(),
+        delegate: delegate_id,
+    };
+    let stake_id = object::id(&stake);
+    event::emit(Staked {
+        stake_id,
+        delegate_id,
+        scope: delegate.scope,
+        holder: object::id_to_address(&stake_id),
+        amount,
+    });
+    event::emit(HeldStakeCreated { stake_id });
     stake
 }
 

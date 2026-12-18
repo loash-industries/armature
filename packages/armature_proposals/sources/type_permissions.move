@@ -11,6 +11,7 @@ module armature_proposals::type_permissions;
 
 use armature::capability_vault::SubOUControl;
 use armature::permissions;
+use armature_staking::staking::{HeldDelegateCap, HeldStake};
 use std::type_name::{Self, TypeName};
 use sui::coin::{DenyCapV2, TreasuryCap};
 use sui::package::UpgradeCap;
@@ -86,4 +87,30 @@ public fun subou_control(): u64 { permissions::vault_borrow() }
 /// ControllerBatchRemoveMembers: only `SubOUControl`.
 public fun subou_control_scope(): vector<TypeName> {
     vector[type_name::with_defining_ids<SubOUControl>()]
+}
+
+/// JoinAsDelegate<T>, StakeToDelegate<T>: withdraw from the treasury and
+/// store the held stake (and, for JoinAsDelegate, the held cap) in the vault.
+public fun stake_from_treasury(): u64 {
+    permissions::treasury_withdraw() | permissions::vault_store()
+}
+
+/// RedelegateStake<T>: borrow the held stake mutably to point it elsewhere.
+public fun redelegate_stake(): u64 { permissions::vault_borrow() }
+
+/// Borrow scope for RedelegateStake<T>: only `HeldStake<T>`.
+public fun held_stake_scope<T>(): vector<TypeName> {
+    vector[type_name::with_defining_ids<HeldStake<T>>()]
+}
+
+/// UnstakeToTreasury<T>: extract the held stake; the tokens go back to the
+/// treasury by a permissionless deposit.
+public fun unstake_to_treasury(): u64 { permissions::vault_extract() }
+
+/// CastDelegateVote: borrow the held delegate cap to vote with it.
+public fun cast_delegate_vote(): u64 { permissions::vault_borrow() }
+
+/// Borrow scope for CastDelegateVote: only `HeldDelegateCap`.
+public fun held_delegate_cap_scope(): vector<TypeName> {
+    vector[type_name::with_defining_ids<HeldDelegateCap>()]
 }

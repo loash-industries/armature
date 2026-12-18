@@ -19,37 +19,54 @@ use armature::emergency::EmergencyFreeze;
 use armature::governance;
 use armature::ou::{Self, OU};
 use armature::permissions;
-use armature::proposal::{Self, ProposalConfig};
+use armature::proposal::{Self, Proposal, ProposalConfig};
+use armature::staked_voting;
 use armature::treasury_vault::TreasuryVault;
 use armature::tribe;
+use armature::update_metadata::{Self, UpdateMetadata};
 use armature_proposals::adopt_cap::{Self, AdoptCap};
 use armature_proposals::adopt_currency::{Self, AdoptCurrency};
 use armature_proposals::adopt_upgrade_cap::{Self, AdoptUpgradeCap};
 use armature_proposals::burn_coin::{Self, BurnCoin};
+use armature_proposals::cast_delegate_vote;
 use armature_proposals::coin_pause::{Self, PauseCoin, UnpauseCoin};
 use armature_proposals::configure_mint_allowance::{Self, ConfigureMintAllowance};
 use armature_proposals::controller_batch_add_members::{Self, ControllerBatchAddMembers};
 use armature_proposals::controller_batch_remove_members::{Self, ControllerBatchRemoveMembers};
 use armature_proposals::currency_ops;
+use armature_proposals::delegation_ops;
 use armature_proposals::deny_addresses::{Self, DenyAddresses, UndenyAddresses};
 use armature_proposals::deny_list_ops;
+use armature_proposals::join_as_delegate;
 use armature_proposals::mint_allowance::{Self, MintAllowance};
 use armature_proposals::mint_coin::{Self, MintCoin};
 use armature_proposals::pause_execution::{Self, PauseSubOUExecution, UnpauseSubOUExecution};
 use armature_proposals::propose_upgrade::{Self, ProposeUpgrade};
 use armature_proposals::reclaim_cap_from_subou::{Self, ReclaimCapFromSubOU};
+use armature_proposals::redelegate_stake;
 use armature_proposals::regulated_coin_for_testing::{Self, REGULATED_COIN_FOR_TESTING as REG};
 use armature_proposals::release_cap::{Self, ReleaseCap};
 use armature_proposals::return_currency_cap::{Self, ReturnCurrencyCap};
 use armature_proposals::send_coin::{Self, SendCoin};
 use armature_proposals::send_coin_to_ou::{Self, SendCoinToOU};
 use armature_proposals::send_small_payment::{Self, SendSmallPayment};
+use armature_proposals::stake_to_delegate;
 use armature_proposals::subou_ops;
 use armature_proposals::transfer_cap_to_subou::{Self, TransferCapToSubOU};
 use armature_proposals::treasury_ops;
 use armature_proposals::type_permissions;
+use armature_proposals::unstake_to_treasury;
 use armature_proposals::upgrade_ops;
 use armature_proposals::vault_ops;
+use armature_staking::staking::{
+    Self,
+    Delegate,
+    DelegateCap,
+    HeldDelegateCap,
+    HeldStake,
+    StakingRegistry,
+    TotalStake
+};
 use std::string;
 use std::type_name::TypeName;
 use sui::clock::{Self, Clock};
@@ -909,4 +926,385 @@ fun controller_batch_remove_members_needs_vault_borrow() {
 #[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
 fun controller_batch_remove_members_needs_scope() {
     controller_batch_remove_members!(type_permissions::subou_control(), vector[])
+}
+
+// === Delegation ===
+//
+// Board OU A (board [CREATOR], 1000 SUI in its treasury) acts in staked OU B,
+// where B_DELEGATE has 100 staked to itself. A type that needs a held stake
+// or held cap first gets one from a JoinAsDelegate under its full grant,
+// enabled as "Setup".
+
+const B_DELEGATE: address = @0xD1;
+const A_FUNDS: u64 = 1_000;
+
+public struct Delegation has copy, drop { reg: ID, a: ID, b: ID }
+
+fun delegation_fixture(): (test_scenario::Scenario, Delegation) {
+    let mut sc = test_scenario::begin(CREATOR);
+    staking::init_for_testing(sc.ctx());
+    sc.next_tx(CREATOR);
+    let reg = test_scenario::most_recent_id_shared<StakingRegistry>().destroy_some();
+    let a = ou::create(
+        &governance::init_board(vector[CREATOR]),
+        string::utf8(b"A"),
+        string::utf8(b""),
+        sc.ctx(),
+    );
+    let b = ou::create(
+        &governance::init_staked<SUI>(1, 1, 1, vector[]),
+        string::utf8(b"B"),
+        string::utf8(b""),
+        sc.ctx(),
+    );
+    sc.next_tx(B_DELEGATE);
+    {
+        let mut r = sc.take_shared_by_id<StakingRegistry>(reg);
+        staking::init_scope<SUI>(&mut r, b);
+        staking::register_delegate<SUI>(&mut r, b, sc.ctx());
+        test_scenario::return_shared(r);
+    };
+    let f = Delegation { reg, a, b };
+    sc.next_tx(B_DELEGATE);
+    {
+        let mut d = dl_delegate(&sc, f, staking::delegate_address<SUI>(reg, b, B_DELEGATE));
+        let mut t = dl_total(&sc, f);
+        staking::stake(&mut d, &mut t, coin::mint_for_testing<SUI>(100, sc.ctx()), sc.ctx());
+        test_scenario::return_shared(d);
+        test_scenario::return_shared(t);
+    };
+    sc.next_tx(CREATOR);
+    {
+        let ou = sc.take_shared_by_id<OU>(a);
+        let mut t = sc.take_shared_by_id<TreasuryVault>(ou.treasury_id());
+        t.deposit(coin::mint_for_testing<SUI>(A_FUNDS, sc.ctx()), sc.ctx());
+        test_scenario::return_shared(t);
+        test_scenario::return_shared(ou);
+    };
+    (sc, f)
+}
+
+fun dl_delegate(sc: &test_scenario::Scenario, _f: Delegation, owner: address): Delegate<SUI> {
+    sc.take_shared_by_id<Delegate<SUI>>(object::id_from_address(owner))
+}
+
+fun dl_total(sc: &test_scenario::Scenario, f: Delegation): TotalStake<SUI> {
+    let addr = staking::total_stake_address<SUI>(f.reg, f.b);
+    sc.take_shared_by_id<TotalStake<SUI>>(object::id_from_address(addr))
+}
+
+fun b_delegate_addr(f: Delegation): address {
+    staking::delegate_address<SUI>(f.reg, f.b, B_DELEGATE)
+}
+
+/// The address of the delegate A's held cap `cap_id` votes for.
+fun held_delegate_addr(f: Delegation, cap_id: ID): address {
+    staking::delegate_address<SUI>(f.reg, f.b, object::id_to_address(&cap_id))
+}
+
+fun a_vault_ids<T: key + store>(sc: &mut test_scenario::Scenario, f: Delegation): vector<ID> {
+    sc.next_tx(CREATOR);
+    let ou = sc.take_shared_by_id<OU>(f.a);
+    let v = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
+    let ids = v.ids_for_type<T>();
+    test_scenario::return_shared(v);
+    test_scenario::return_shared(ou);
+    ids
+}
+
+/// In a new transaction, enable `P` on A as `key` under `cfg(bits, scope)`,
+/// mint its ticket with `submit_vote_execute`, and hand it to `$f` with A,
+/// A's treasury and vault, and the context.
+macro fun dl_exec<$P>(
+    $sc: &mut test_scenario::Scenario,
+    $f: Delegation,
+    $key: vector<u8>,
+    $bits: u64,
+    $scope: vector<TypeName>,
+    $payload: $P,
+    $run: |
+        &mut test_scenario::Scenario,
+        &OU,
+        &mut TreasuryVault,
+        &mut CapabilityVault,
+        armature::proposal::ExecutionTicket<$P>,
+        &Clock,
+    |,
+) {
+    let sc = $sc;
+    let f = $f;
+    let key: vector<u8> = $key;
+    sc.next_tx(CREATOR);
+    let mut ou = sc.take_shared_by_id<OU>(f.a);
+    ou.test_enable_type<$P>(key.to_ascii_string(), cfg($bits, $scope));
+    let freeze = sc.take_shared_by_id<EmergencyFreeze>(ou.emergency_freeze_id());
+    let clock = clock::create_for_testing(sc.ctx());
+    let ticket = board_voting::submit_vote_execute(
+        &mut ou,
+        option::none(),
+        $payload,
+        &freeze,
+        &clock,
+        sc.ctx(),
+    );
+    let mut treasury = sc.take_shared_by_id<TreasuryVault>(ou.treasury_id());
+    let mut vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
+    $run(sc, &ou, &mut treasury, &mut vault, ticket, &clock);
+    test_scenario::return_shared(treasury);
+    test_scenario::return_shared(vault);
+    test_scenario::return_shared(freeze);
+    test_scenario::return_shared(ou);
+    clock.destroy_for_testing();
+}
+
+/// A JoinAsDelegate of A_FUNDS in B, enabled as `key` under `bits`.
+fun dl_join(sc: &mut test_scenario::Scenario, f: Delegation, key: vector<u8>, bits: u64) {
+    dl_exec!(
+        sc,
+        f,
+        key,
+        bits,
+        vector[],
+        join_as_delegate::new<SUI>(f.b, A_FUNDS),
+        |sc, ou, treasury, vault, ticket, _clock| {
+            let mut r = sc.take_shared_by_id<StakingRegistry>(f.reg);
+            let mut tot = dl_total(sc, f);
+            delegation_ops::execute_join_as_delegate<SUI>(
+                ou,
+                treasury,
+                vault,
+                &mut r,
+                &mut tot,
+                ticket,
+                sc.ctx(),
+            );
+            test_scenario::return_shared(r);
+            test_scenario::return_shared(tot);
+        },
+    );
+}
+
+fun dl_setup_join(sc: &mut test_scenario::Scenario, f: Delegation) {
+    dl_join(sc, f, b"Setup", type_permissions::stake_from_treasury());
+}
+
+macro fun join_as_delegate($bits: u64) {
+    let (mut sc, f) = delegation_fixture();
+    dl_join(&mut sc, f, b"UnderTest", $bits);
+    assert!(a_vault_ids<HeldDelegateCap>(&mut sc, f).length() == 1);
+    assert!(a_vault_ids<HeldStake<SUI>>(&mut sc, f).length() == 1);
+    sc.end();
+}
+
+#[test]
+fun join_as_delegate_grant() { join_as_delegate!(type_permissions::stake_from_treasury()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun join_as_delegate_needs_treasury_withdraw() { join_as_delegate!(permissions::vault_store()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun join_as_delegate_needs_vault_store() { join_as_delegate!(permissions::treasury_withdraw()) }
+
+macro fun stake_to_delegate($bits: u64) {
+    let (mut sc, f) = delegation_fixture();
+    dl_exec!(
+        &mut sc,
+        f,
+        b"UnderTest",
+        $bits,
+        vector[],
+        stake_to_delegate::new<SUI>(object::id_from_address(b_delegate_addr(f)), A_FUNDS),
+        |sc, ou, treasury, vault, ticket, _clock| {
+            let mut d = dl_delegate(sc, f, b_delegate_addr(f));
+            let mut tot = dl_total(sc, f);
+            delegation_ops::execute_stake_to_delegate<SUI>(
+                ou,
+                treasury,
+                vault,
+                &mut d,
+                &mut tot,
+                ticket,
+                sc.ctx(),
+            );
+            assert!(staking::delegate_power(&d) == 100 + A_FUNDS);
+            test_scenario::return_shared(d);
+            test_scenario::return_shared(tot);
+        },
+    );
+    sc.end();
+}
+
+#[test]
+fun stake_to_delegate_grant() { stake_to_delegate!(type_permissions::stake_from_treasury()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun stake_to_delegate_needs_treasury_withdraw() { stake_to_delegate!(permissions::vault_store()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun stake_to_delegate_needs_vault_store() { stake_to_delegate!(permissions::treasury_withdraw()) }
+
+macro fun redelegate_stake($bits: u64, $scope: vector<TypeName>) {
+    let (mut sc, f) = delegation_fixture();
+    dl_setup_join(&mut sc, f);
+    let stake_id = a_vault_ids<HeldStake<SUI>>(&mut sc, f)[0];
+    let cap_id = a_vault_ids<HeldDelegateCap>(&mut sc, f)[0];
+    dl_exec!(
+        &mut sc,
+        f,
+        b"UnderTest",
+        $bits,
+        $scope,
+        redelegate_stake::new<SUI>(stake_id, object::id_from_address(b_delegate_addr(f))),
+        |sc, ou, _treasury, vault, ticket, _clock| {
+            let mut from = dl_delegate(sc, f, held_delegate_addr(f, cap_id));
+            let mut to = dl_delegate(sc, f, b_delegate_addr(f));
+            delegation_ops::execute_redelegate_stake<SUI>(
+                ou,
+                vault,
+                &mut from,
+                &mut to,
+                ticket,
+                sc.ctx(),
+            );
+            assert!(staking::delegate_power(&from) == 0);
+            assert!(staking::delegate_power(&to) == 100 + A_FUNDS);
+            test_scenario::return_shared(from);
+            test_scenario::return_shared(to);
+        },
+    );
+    sc.end();
+}
+
+#[test]
+fun redelegate_stake_grant() {
+    redelegate_stake!(
+        type_permissions::redelegate_stake(),
+        type_permissions::held_stake_scope<SUI>(),
+    )
+}
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun redelegate_stake_needs_vault_borrow() {
+    redelegate_stake!(0, type_permissions::held_stake_scope<SUI>())
+}
+
+#[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
+fun redelegate_stake_needs_scope() {
+    redelegate_stake!(type_permissions::redelegate_stake(), vector[])
+}
+
+macro fun unstake_to_treasury($bits: u64) {
+    let (mut sc, f) = delegation_fixture();
+    dl_setup_join(&mut sc, f);
+    let stake_id = a_vault_ids<HeldStake<SUI>>(&mut sc, f)[0];
+    let cap_id = a_vault_ids<HeldDelegateCap>(&mut sc, f)[0];
+    dl_exec!(
+        &mut sc,
+        f,
+        b"UnderTest",
+        $bits,
+        vector[],
+        unstake_to_treasury::new<SUI>(stake_id),
+        |sc, _ou, treasury, vault, ticket, _clock| {
+            let mut d = dl_delegate(sc, f, held_delegate_addr(f, cap_id));
+            let mut tot = dl_total(sc, f);
+            delegation_ops::execute_unstake_to_treasury<SUI>(
+                treasury,
+                vault,
+                &mut d,
+                &mut tot,
+                ticket,
+                sc.ctx(),
+            );
+            assert!(treasury.balance<SUI>() == A_FUNDS);
+            test_scenario::return_shared(d);
+            test_scenario::return_shared(tot);
+        },
+    );
+    sc.end();
+}
+
+#[test]
+fun unstake_to_treasury_grant() { unstake_to_treasury!(type_permissions::unstake_to_treasury()) }
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun unstake_to_treasury_needs_vault_extract() { unstake_to_treasury!(0) }
+
+macro fun cast_delegate_vote($bits: u64, $scope: vector<TypeName>) {
+    let (mut sc, f) = delegation_fixture();
+    dl_setup_join(&mut sc, f);
+    let cap_id = a_vault_ids<HeldDelegateCap>(&mut sc, f)[0];
+    // Both stakes count from the next epoch; then B_DELEGATE submits.
+    sc.next_epoch(B_DELEGATE);
+    sc.next_tx(B_DELEGATE);
+    {
+        let b = sc.take_shared_by_id<OU>(f.b);
+        let d = dl_delegate(&sc, f, b_delegate_addr(f));
+        let cap = sc.take_from_sender<DelegateCap>();
+        let tot = dl_total(&sc, f);
+        let clock = clock::create_for_testing(sc.ctx());
+        staked_voting::submit_proposal<UpdateMetadata, SUI>(
+            &b,
+            &d,
+            &cap,
+            &tot,
+            option::none(),
+            update_metadata::new(string::utf8(b"ipfs://x")),
+            &clock,
+            sc.ctx(),
+        );
+        clock.destroy_for_testing();
+        test_scenario::return_shared(b);
+        test_scenario::return_shared(d);
+        test_scenario::return_shared(tot);
+        sc.return_to_sender(cap);
+    };
+    sc.next_tx(CREATOR);
+    let prop_id = test_scenario::most_recent_id_shared<Proposal<UpdateMetadata>>().destroy_some();
+    dl_exec!(
+        &mut sc,
+        f,
+        b"UnderTest",
+        $bits,
+        $scope,
+        cast_delegate_vote::new(cap_id, f.b, prop_id, true),
+        |sc, ou, _treasury, vault, ticket, clock| {
+            let b = sc.take_shared_by_id<OU>(f.b);
+            let mut prop = sc.take_shared_by_id<Proposal<UpdateMetadata>>(prop_id);
+            let d = dl_delegate(sc, f, held_delegate_addr(f, cap_id));
+            delegation_ops::execute_cast_delegate_vote<UpdateMetadata, SUI>(
+                ou,
+                vault,
+                &b,
+                &mut prop,
+                &d,
+                ticket,
+                clock,
+                sc.ctx(),
+            );
+            assert!(prop.yes_weight() == A_FUNDS);
+            test_scenario::return_shared(b);
+            test_scenario::return_shared(prop);
+            test_scenario::return_shared(d);
+        },
+    );
+    sc.end();
+}
+
+#[test]
+fun cast_delegate_vote_grant() {
+    cast_delegate_vote!(
+        type_permissions::cast_delegate_vote(),
+        type_permissions::held_delegate_cap_scope(),
+    )
+}
+
+#[test, expected_failure(abort_code = armature::proposal::EPermissionDenied)]
+fun cast_delegate_vote_needs_vault_borrow() {
+    cast_delegate_vote!(0, type_permissions::held_delegate_cap_scope())
+}
+
+#[test, expected_failure(abort_code = armature::proposal::EBorrowScopeDenied)]
+fun cast_delegate_vote_needs_scope() {
+    cast_delegate_vote!(type_permissions::cast_delegate_vote(), vector[])
 }

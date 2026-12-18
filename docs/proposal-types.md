@@ -261,6 +261,37 @@ Authorize a package upgrade using a stored `UpgradeCap`. Step 1 of a two-step PT
 
 ---
 
+## Delegation
+
+An OU, Board or Staked, stakes its own treasury coins in another staked OU's scope, delegates them, and votes with them. The positions are `armature_staking`'s held types: a `HeldStake<T>` and a `HeldDelegateCap`, both `key + store`, kept in the OU's capability vault. No handler sends a coin, stake or cap to an address, and unstaking deposits every token back into the OU's own treasury. Each handler aborts `delegation_ops::EOwnScope` for the OU's own staking scope, and `CastDelegateVote` aborts `EOwnOU` for the OU itself, so a treasury never votes on its own OU's proposals. `delegation_setup` has the default configs (see [staked-governance.md](staked-governance.md#ous-as-stakers-and-delegates)).
+
+### `JoinAsDelegate<T>`
+Withdraw `amount` of `T` and make the OU a delegate in `scope` with that amount staked to itself (`staking::register_held_delegate_with_stake`). The held cap and the held stake go into the vault. Emits `JoinedAsDelegate` with both IDs and the delegate's.
+
+**Bits:** `type_permissions::stake_from_treasury()` = `TREASURY_WITHDRAW | VAULT_STORE`. **Floor:** 80%.
+
+### `StakeToDelegate<T>`
+Withdraw `amount` of `T` and stake it to an existing delegate in another OU's scope (`staking::stake_held`). The held stake goes into the vault. Emits `StakedToDelegate`.
+
+**Bits:** `type_permissions::stake_from_treasury()`. **Floor:** 80%.
+
+### `RedelegateStake<T>`
+Point a held stake at another delegate in the same scope (`staking::redelegate_held`). Emits `StakeRedelegated`.
+
+**Bits:** `type_permissions::redelegate_stake()` = `VAULT_BORROW`, scoped to `HeldStake<T>` (`type_permissions::held_stake_scope<T>()`). **Floor:** 80%.
+
+### `UnstakeToTreasury<T>`
+Take a held stake out of the vault, unstake it (`staking::unstake_held`, instant, like `unstake`) and deposit every token into the OU's treasury. Emits `StakeReturnedToTreasury`.
+
+**Bits:** `type_permissions::unstake_to_treasury()` = `VAULT_EXTRACT`. **Floor:** 80%.
+
+### `CastDelegateVote`
+Vote YES or NO on another staked OU's proposal with the weight of the delegate whose held cap the vault holds. The handler borrows the held cap, lends a `DelegateCap` from it for the transaction (`staking::lend_delegate_cap`), calls `staked_voting::vote` and returns the cap, so the target OU sees an ordinary delegate's vote and runs every check `vote` runs. The payload names the held cap, the target OU and the proposal. Emits `DelegateVoteCast`.
+
+**Bits:** `type_permissions::cast_delegate_vote()` = `VAULT_BORROW`, scoped to `HeldDelegateCap` (`type_permissions::held_delegate_cap_scope()`). **Floor:** 80%.
+
+---
+
 ## Permissions
 
 A type's `ProposalConfig.permissions` is a bitmask from `armature::permissions` naming the OU-wide mutations its requests may perform. It is deny-by-default: a type holds no bits unless given them. Every framework mutator checks its bit (`proposal::EPermissionDenied`, 21, if missing). The full per-function table is in `packages/armature_framework/internal_workings.md` §2 and §9.
