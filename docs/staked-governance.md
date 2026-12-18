@@ -104,7 +104,7 @@ A vote counts only if it lands before the target proposal's deadline. With the s
 | Staked | committee | the cap moved to a Board SubOU (`TransferCapToSubOU`), which votes with the Board default | as soon as the committee's majority signs |
 | Any | external delegate | `StakeToDelegate` to a delegate it trusts; no votes of its own | the delegate's |
 
-A staked OU in direct mode must submit by day 3 of a 7-day target vote, and cannot keep up with a target window under 4 days or a target that passes early. A committee keeps the stake, and with it the funds, in the parent's vault; only the voting right moves, and the parent takes it back with `ReclaimCapFromSubOU`. Stake counts from the epoch after it is staked, so an OU joins at least a day before it needs to vote.
+A staked OU in direct mode must submit by day 3 of a 7-day target vote, and cannot keep up with a target window under 4 days or a target that passes early. A committee keeps the stake, and with it the funds, in the parent's vault; only the voting right moves, and the parent takes it back with `ReclaimCapFromSubOU`. Neither the stake nor the cap can leave for an address: `ReleaseCap` refuses `HeldStake<T>` and `HeldDelegateCap`, so the committee cannot hand the vote to an account and the stake only ever unstakes into a treasury. Stake counts from the epoch after it is staked, so an OU joins at least a day before it needs to vote.
 
 The types that move stake keep each governance type's usual pace: a Board majority at 80%, or 10% turnout, 80% and a 1-day delay on a staked OU. On a Board, the quorum is more than half the board so that no single member of a larger board can cast the OU's whole weight through `submit_vote_execute`.
 
