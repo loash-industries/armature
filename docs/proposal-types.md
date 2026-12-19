@@ -276,7 +276,7 @@ Withdraw `amount` of `T` and stake it to an existing delegate in another OU's sc
 **Bits:** `type_permissions::stake_from_treasury()`. **Floor:** 80%.
 
 ### `RedelegateStake<T>`
-Point a held stake at another delegate in the same scope (`staking::redelegate_held`). Emits `StakeRedelegated`.
+Point a held stake at another delegate in the same scope (`staking::redelegate_held`). The handler takes the scope's `TotalStake`, which records that weight moved in this epoch. Emits `StakeRedelegated`.
 
 **Bits:** `type_permissions::redelegate_stake()` = `VAULT_BORROW`, scoped to `HeldStake<T>` (`type_permissions::held_stake_scope<T>()`). **Floor:** 80%.
 
@@ -291,7 +291,9 @@ Vote YES or NO on another staked OU's proposal with the weight of a bound delega
 **Bits:** `type_permissions::cast_delegate_vote()` = `VAULT_BORROW`, asserted by the handler: nothing is borrowed, but the type acts with the vault's stake and keeps its 80% floor. **Floor:** 80%.
 
 ### `AssignDelegateVoter`
-Let another OU vote with this OU's bound delegate, or take the vote back by naming this OU (`staking::set_bound_voter`). Only the OU the delegate was registered for can do it (`staking::ENotPrincipal`), so an OU that was handed the vote cannot pass it on or keep it, and while it holds the vote this OU cannot vote directly. The stake stays in this OU's vault. Aborts `delegation_ops::EOwnScope` for a voter that owns the delegate's scope. This is how a staked OU gives a Board SubOU committee its vote. Emits `DelegateVoterAssigned`.
+Let another OU vote with this OU's bound delegate, or take the vote back by naming this OU (`staking::set_bound_voter`). Only the OU the delegate was registered for can do it (`staking::ENotPrincipal`), so an OU that was handed the vote cannot pass it on or keep it, and while it holds the vote this OU cannot vote directly. The stake stays in this OU's vault. Aborts `delegation_ops::EOwnScope` for a voter that owns the delegate's scope. This is how a staked OU gives a Board SubOU committee its vote. The handler takes the delegate's scope's `TotalStake`, which records that a voter changed in this epoch. Emits `DelegateVoterAssigned`.
+
+`delegation_ops::is_ou_delegate<T>(delegate)` says whether a delegate is an OU's: bound, with `DelegationAuth` as its issuer.
 
 **Bits:** `type_permissions::assign_delegate_voter()` = `VAULT_EXTRACT`, asserted by the handler, like `TransferCapToSubOU`. **Floor:** 80%.
 

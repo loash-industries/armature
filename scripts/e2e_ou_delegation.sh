@@ -482,7 +482,7 @@ assign_a() { # assign_a <voter OU>: A's board runs AssignDelegateVoter for A's d
     --move-call "$P2::assign_delegate_voter::new" "@$A_DELEGATE" "@$1" --assign p \
     --move-call "$FW::board_voting::submit_vote_execute" "<$P2::assign_delegate_voter::AssignDelegateVoter>" \
     "@$A" none p "@$FREEZE_A" @0x6 --assign t \
-    --move-call "$P2::delegation_ops::execute_assign_delegate_voter" "<$SUI>" "@$1" "@$A_DELEGATE" t
+    --move-call "$P2::delegation_ops::execute_assign_delegate_voter" "<$SUI>" "@$1" "@$A_DELEGATE" "@$TOTAL_B" t
 }
 assign_a "$A2"
 expect "A's delegate voter after assigning" "$(binding "$A_DELEGATE" voter)" "$A2"

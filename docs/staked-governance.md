@@ -88,7 +88,22 @@ An OU, Board or Staked, can stake its own treasury coins in another staked OU an
 - `HeldStake<T>` (`key + store`): `stake_held`, `add_stake_held`, `redelegate_held`, `unstake_held`. Same accounting as `Stake<T>` through the same `increase` / `decrease`, so `power_at` and `total_at` cannot tell them apart. `unstake_held` has the same checks and saturation as `unstake`. Holding one gives no vote: its weight goes to its delegate.
 - Bound delegates: `register_bound_delegate<T, W>` and `register_bound_delegate_with_stake<T, W>` (one call, since a delegate shared in a transaction cannot be used again in it) take a witness `W` and a principal ID. The delegate records a `Binding` of `W`'s type name (the issuer), the principal, and a voter that starts as the principal. Its owner, its derivation key, is `bound_owner<W>(principal)`, a blake2b hash under a domain tag that no account address can equal, so an issuer has at most one delegate per principal per scope, and `delegate_address` finds it.
 - `lend_delegate_cap<T, W>(witness, delegate, voter)` / `return_delegate_cap`: a `DelegateCap` for a bound delegate, for one transaction, only for its issuer (`EWrongIssuer`) acting for its current voter (`ENotVoter`). It has `key` only and the `DelegateCapLoan` has no abilities, so neither can be kept, transferred or dropped, and `return_delegate_cap` destroys only the cap its loan lent (`ELoanMismatch`). The framework's staked entry points take it unchanged, so the framework needed no change.
-- `set_bound_voter<T, W>(witness, delegate, principal, voter)`: only the issuer acting for the principal (`ENotPrincipal`) changes the voter. A voter cannot pass the vote on or keep it.
+- `set_bound_voter<T, W>(witness, delegate, total, principal, voter)`: only the issuer acting for the principal (`ENotPrincipal`) changes the voter. A voter cannot pass the vote on or keep it.
+
+### What the scope's `TotalStake` records
+
+A scope's `TotalStake` history has an entry for every epoch in which a delegate of the scope may have changed weight or voter. A reader that grants something by `power_at`, such as a message thread open to an OU's voters, reads that one object to learn whether anyone may have dropped out since an epoch (`total_changed_in`, or the `history` field off chain).
+
+| Call | Entry for the current epoch |
+|---|---|
+| `stake`, `add_stake`, `unstake`, and their `_held` forms | Yes, with the new total |
+| `redelegate_held` | Yes, at an unchanged total |
+| `set_bound_voter` | Yes, at an unchanged total |
+| `redelegate` (account stakes) | **No** |
+
+`redelegate` was published without the `TotalStake` argument, and a compatible upgrade can't add one. The old function also stays callable at the package's original ID, since the package has no version gate, so a new function beside it would not close the gap. The next fresh publish of `armature_staking`, such as its first mainnet publish, has to give `redelegate` the argument, and it has to happen before the package is made immutable. Until then, a reader that needs to see every move bounds how long it trusts what it read.
+
+An entry at an unchanged total moves no weight: `total_at` and `power_at` read the same values with or without it. The history keeps one entry per epoch and is pruned as before.
 
 There is no cap for a bound delegate, so its vote cannot be transferred, sold, released or extracted from a vault. `armature_proposals::delegation_ops` binds an OU's delegate to its private witness `DelegationAuth` and the OU's ID, and acts only for the ticket's OU, so the vote moves only by that OU's own governance. Anyone can register a bound delegate under a witness of their own; a staker who wants an OU's delegate checks that `bound_issuer` is exactly `delegation_ops::DelegationAuth` (a type such as `Option<DelegationAuth>` is a different issuer).
 

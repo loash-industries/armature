@@ -29,6 +29,17 @@
 /// and a stake cannot vote twice by moving between delegates. Holding stake
 /// across a single epoch change is enough to count; turnout, not stake age,
 /// is the defence against rented votes.
+///
+/// A scope's `TotalStake` history also says in which epochs the scope's
+/// delegates may have changed weight or voter: it gets an entry for the
+/// current epoch on every stake, top-up and unstake, on `redelegate_held`,
+/// and on `set_bound_voter`. A reader that grants access by `power_at` (a
+/// message thread scoped to the OU's voters, say) reads that one object to
+/// learn whether anyone may have dropped out since an epoch. The exception is
+/// `redelegate`, for account stakes: it was published without the
+/// `TotalStake` argument, and an upgrade cannot add one. It moves weight
+/// between two delegates and leaves no entry. The next fresh publish of this
+/// package, before it is made immutable, has to give it the argument.
 module armature_staking::staking;
 
 use std::bcs;
@@ -116,6 +127,10 @@ public struct TotalStake<phantom T> has key {
     scope: ID,
     /// Current total staked `T` in this scope, across all its delegates.
     power: u64,
+    /// `(epoch, power)` after all changes in that epoch, oldest first, bounded
+    /// like a delegate's. An epoch also gets an entry, at an unchanged power,
+    /// when a held stake moved between delegates or a bound delegate's voter
+    /// changed in it (see the module doc).
     history: vector<Checkpoint>,
 }
 
@@ -351,6 +366,10 @@ public fun add_stake<T>(
 
 /// Move a stake's weight from `from` (its current delegate) to `to`, a
 /// delegate of the same scope. The scope's total does not change.
+///
+/// Unlike every other change to a delegate's weight, this leaves no entry in
+/// the `TotalStake` history: it does not take the `TotalStake`, and its
+/// arguments cannot change in an upgrade (see the module doc).
 public fun redelegate<T>(
     stake: &mut Stake<T>,
     from: &mut Delegate<T>,
@@ -446,15 +465,26 @@ public fun register_bound_delegate_with_stake<T, W: drop>(
 
 /// Let `voter` vote with bound `delegate` in place of whoever votes now.
 /// Only `W`, the delegate's issuer, acting for its principal can call it;
-/// pass the principal as `voter` to take the vote back. Aborts with
-/// ENotBound, EWrongIssuer or ENotPrincipal.
-public fun set_bound_voter<T, W: drop>(_: W, delegate: &mut Delegate<T>, principal: ID, voter: ID) {
+/// pass the principal as `voter` to take the vote back. `total` is the
+/// delegate's scope's total: its history gets an entry for this epoch, at an
+/// unchanged power. Aborts with ENotBound, EWrongIssuer, ENotPrincipal or
+/// EScopeMismatch.
+public fun set_bound_voter<T, W: drop>(
+    _: W,
+    delegate: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
+    principal: ID,
+    voter: ID,
+    ctx: &TxContext,
+) {
+    assert!(delegate.scope == total.scope, EScopeMismatch);
     let delegate_id = object::id(delegate);
     let binding = binding_mut(delegate);
     assert!(binding.issuer == type_name::with_defining_ids<W>(), EWrongIssuer);
     assert!(binding.principal == principal, ENotPrincipal);
     let previous_voter = binding.voter;
     binding.voter = voter;
+    mark_changed(total, ctx.epoch());
     event::emit(BoundVoterSet { delegate_id, principal, previous_voter, voter });
 }
 
@@ -495,20 +525,25 @@ public fun add_stake_held<T>(
 }
 
 /// `redelegate` for a `HeldStake`: move its weight from `from` (its current
-/// delegate) to `to`, a delegate of the same scope.
+/// delegate) to `to`, a delegate of the same scope. `total` is that scope's
+/// total: its power does not change, and its history gets an entry for this
+/// epoch.
 public fun redelegate_held<T>(
     stake: &mut HeldStake<T>,
     from: &mut Delegate<T>,
     to: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
     ctx: &TxContext,
 ) {
     assert!(stake.delegate == object::id(from), EWrongDelegate);
     assert!(from.scope == to.scope, EScopeMismatch);
+    assert!(from.scope == total.scope, EScopeMismatch);
     let to_id = object::id(to);
     let amount = stake.balance.value();
     let now = ctx.epoch();
     decrease(&mut from.power, &mut from.history, amount, now);
     increase(&mut to.power, &mut to.history, amount, now);
+    mark_changed(total, now);
     let from_id = stake.delegate;
     stake.delegate = to_id;
     event::emit(Redelegated {
@@ -616,6 +651,21 @@ public fun total_scope<T>(self: &TotalStake<T>): ID { self.scope }
 public fun total_power<T>(self: &TotalStake<T>): u64 { self.power }
 
 public fun total_history_length<T>(self: &TotalStake<T>): u64 { self.history.length() }
+
+/// Whether the scope's history has an entry for `epoch`: stake came in or
+/// went out, a held stake moved between delegates, or a bound delegate's
+/// voter changed in it. False for an epoch the history has pruned, and for
+/// one in which only `redelegate` ran (see the module doc).
+public fun total_changed_in<T>(self: &TotalStake<T>, epoch: u64): bool {
+    let mut i = self.history.length();
+    while (i > 0) {
+        i = i - 1;
+        let at = self.history[i].epoch;
+        if (at == epoch) return true;
+        if (at < epoch) return false;
+    };
+    false
+}
 
 public fun cap_delegate(self: &DelegateCap): ID { self.delegate }
 
@@ -792,6 +842,12 @@ fun increase(power: &mut u64, history: &mut vector<Checkpoint>, amount: u64, now
 fun decrease(power: &mut u64, history: &mut vector<Checkpoint>, amount: u64, now: u64) {
     *power = if (*power > amount) *power - amount else 0;
     record(history, *power, now);
+}
+
+/// Give `total`'s history an entry for epoch `now` at its current power: the
+/// trace of a change in the scope that moved no stake in or out of it.
+fun mark_changed<T>(total: &mut TotalStake<T>, now: u64) {
+    record(&mut total.history, total.power, now);
 }
 
 /// Record `power` as the value after all changes in epoch `now`, then prune.

@@ -119,8 +119,10 @@ fun lend_and_return(sc: &mut Scenario, principal: ID, voter: ID) {
 fun set_voter(sc: &mut Scenario, principal: ID, voter: ID) {
     sc.next_tx(ALICE);
     let mut d = bound(sc, principal);
-    staking::set_bound_voter(AUTH {}, &mut d, principal, voter);
+    let mut total = total_of(sc, scope_a());
+    staking::set_bound_voter(AUTH {}, &mut d, &mut total, principal, voter, sc.ctx());
     ts::return_shared(d);
+    ts::return_shared(total);
 }
 
 // === Registration ===
@@ -328,11 +330,11 @@ fun redelegate_held_moves_weight_and_keeps_total() {
         let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
         let mut from = bound(&sc, ou_a());
         let mut to = delegate_of(&sc, scope_a(), BOB);
-        staking::redelegate_held(&mut stake, &mut from, &mut to, sc.ctx());
+        let mut total = total_of(&sc, scope_a());
+        staking::redelegate_held(&mut stake, &mut from, &mut to, &mut total, sc.ctx());
         assert!(staking::held_stake_delegate(&stake) == object::id(&to));
         assert!(staking::delegate_power(&from) == 0);
         assert!(staking::delegate_power(&to) == 300);
-        let total = total_of(&sc, scope_a());
         assert!(staking::total_power(&total) == 300);
         sc.return_to_sender(stake);
         ts::return_shared(from);
@@ -554,7 +556,8 @@ fun voter_cannot_set_voter() {
     set_voter(&mut sc, ou_a(), ou_b());
     sc.next_tx(ALICE);
     let mut d = bound(&sc, ou_a());
-    staking::set_bound_voter(AUTH {}, &mut d, ou_b(), ou_b());
+    let mut total = total_of(&sc, scope_a());
+    staking::set_bound_voter(AUTH {}, &mut d, &mut total, ou_b(), ou_b(), sc.ctx());
     abort 0
 }
 
@@ -564,7 +567,8 @@ fun other_issuer_cannot_set_voter() {
     join(&mut sc, ou_a(), 10);
     sc.next_tx(ALICE);
     let mut d = bound(&sc, ou_a());
-    staking::set_bound_voter(OTHER_AUTH {}, &mut d, ou_a(), ou_b());
+    let mut total = total_of(&sc, scope_a());
+    staking::set_bound_voter(OTHER_AUTH {}, &mut d, &mut total, ou_a(), ou_b(), sc.ctx());
     abort 0
 }
 
@@ -573,6 +577,145 @@ fun set_voter_on_account_delegate_aborts() {
     let mut sc = setup();
     sc.next_tx(ALICE);
     let mut d = delegate_of(&sc, scope_a(), ALICE);
-    staking::set_bound_voter(AUTH {}, &mut d, ou_a(), ou_b());
+    let mut total = total_of(&sc, scope_a());
+    staking::set_bound_voter(AUTH {}, &mut d, &mut total, ou_a(), ou_b(), sc.ctx());
+    abort 0
+}
+
+// === The scope's record of changes ===
+//
+// A reader that grants access by `power_at` asks the scope's `TotalStake`
+// whether anything changed in an epoch. Stake coming in or going out writes
+// an entry by changing the total. A held stake moving between delegates and
+// a bound delegate changing voter change no total, so they write the entry
+// on purpose.
+
+/// Start epoch 2 with 300 staked to AUTH's delegate for `ou_a` since epoch 0,
+/// so the total's history has no entry for epoch 2 yet.
+fun quiet_epoch(): Scenario {
+    let mut sc = setup();
+    join(&mut sc, ou_a(), 300);
+    sc.next_epoch(ALICE);
+    sc.next_epoch(ALICE);
+    assert!(sc.ctx().epoch() == 2);
+    sc
+}
+
+#[test]
+fun redelegate_held_marks_the_epoch_on_the_total() {
+    let mut sc = quiet_epoch();
+    sc.next_tx(VAULT);
+    {
+        let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
+        let mut from = bound(&sc, ou_a());
+        let mut to = delegate_of(&sc, scope_a(), BOB);
+        let mut total = total_of(&sc, scope_a());
+        assert!(staking::total_changed_in(&total, 0));
+        assert!(!staking::total_changed_in(&total, 1));
+        assert!(!staking::total_changed_in(&total, 2));
+        staking::redelegate_held(&mut stake, &mut from, &mut to, &mut total, sc.ctx());
+        assert!(staking::total_changed_in(&total, 2));
+        assert!(!staking::total_changed_in(&total, 1));
+        // The mark moves no weight: live and snapshot totals read as before.
+        assert!(staking::total_power(&total) == 300);
+        assert!(staking::total_at(&total, 2, sc.ctx()) == 300);
+        sc.return_to_sender(stake);
+        ts::return_shared(from);
+        ts::return_shared(to);
+        ts::return_shared(total);
+    };
+    sc.next_epoch(ALICE);
+    {
+        let total = total_of(&sc, scope_a());
+        assert!(staking::total_at(&total, 3, sc.ctx()) == 300);
+        ts::return_shared(total);
+    };
+    sc.end();
+}
+
+#[test]
+fun set_bound_voter_marks_the_epoch_on_the_total() {
+    let mut sc = quiet_epoch();
+    set_voter(&mut sc, ou_a(), ou_b());
+    sc.next_tx(ALICE);
+    {
+        let total = total_of(&sc, scope_a());
+        assert!(staking::total_changed_in(&total, 2));
+        assert!(!staking::total_changed_in(&total, 1));
+        assert!(staking::total_power(&total) == 300);
+        assert!(staking::total_at(&total, 2, sc.ctx()) == 300);
+        ts::return_shared(total);
+    };
+    sc.end();
+}
+
+#[test]
+/// Two marks in one epoch, and a mark in an epoch that already has an entry,
+/// keep one entry per epoch.
+fun marks_in_one_epoch_share_an_entry() {
+    let mut sc = quiet_epoch();
+    set_voter(&mut sc, ou_a(), ou_b());
+    set_voter(&mut sc, ou_a(), ou_a());
+    sc.next_tx(ALICE);
+    {
+        let total = total_of(&sc, scope_a());
+        // Epoch 0 (the stake) and epoch 2 (both marks).
+        assert!(staking::total_history_length(&total) == 2);
+        ts::return_shared(total);
+    };
+    sc.end();
+}
+
+#[test]
+/// The gap the module doc names: an account stake's `redelegate` was
+/// published without the `TotalStake`, so it leaves no entry.
+fun account_redelegate_leaves_no_entry() {
+    let mut sc = setup();
+    sc.next_tx(ALICE);
+    {
+        let mut from = delegate_of(&sc, scope_a(), ALICE);
+        let mut total = total_of(&sc, scope_a());
+        staking::stake(&mut from, &mut total, mint(50, sc.ctx()), sc.ctx());
+        ts::return_shared(from);
+        ts::return_shared(total);
+    };
+    sc.next_epoch(ALICE);
+    sc.next_tx(ALICE);
+    {
+        let mut stake = sc.take_from_sender<Stake<TOKEN>>();
+        let mut from = delegate_of(&sc, scope_a(), ALICE);
+        let mut to = delegate_of(&sc, scope_a(), BOB);
+        staking::redelegate(&mut stake, &mut from, &mut to, sc.ctx());
+        let total = total_of(&sc, scope_a());
+        assert!(!staking::total_changed_in(&total, 1));
+        sc.return_to_sender(stake);
+        ts::return_shared(from);
+        ts::return_shared(to);
+        ts::return_shared(total);
+    };
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = staking::EScopeMismatch)]
+fun redelegate_held_with_another_scopes_total_aborts() {
+    let mut sc = setup();
+    join(&mut sc, ou_a(), 300);
+    sc.next_tx(VAULT);
+    let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
+    let mut from = bound(&sc, ou_a());
+    let mut to = delegate_of(&sc, scope_a(), BOB);
+    let mut total = total_of(&sc, scope_b());
+    staking::redelegate_held(&mut stake, &mut from, &mut to, &mut total, sc.ctx());
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::EScopeMismatch)]
+fun set_voter_with_another_scopes_total_aborts() {
+    let mut sc = setup();
+    join(&mut sc, ou_a(), 10);
+    sc.next_tx(ALICE);
+    let mut d = bound(&sc, ou_a());
+    let mut total = total_of(&sc, scope_b());
+    staking::set_bound_voter(AUTH {}, &mut d, &mut total, ou_a(), ou_b(), sc.ctx());
     abort 0
 }

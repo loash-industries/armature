@@ -203,13 +203,15 @@ public fun execute_stake_to_delegate<T>(
 }
 
 /// Execute RedelegateStake: point the vault's held stake at the payload's
-/// delegate. `from` is the stake's current delegate.
+/// delegate. `from` is the stake's current delegate and `total` its scope's
+/// total, which records that weight moved in this epoch.
 /// Needs VAULT_BORROW with `HeldStake<T>` in the borrow scope.
 public fun execute_redelegate_stake<T>(
     ou: &OU,
     vault: &mut CapabilityVault,
     from: &mut Delegate<T>,
     to: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
     ticket: ExecutionTicket<RedelegateStake<T>>,
     ctx: &TxContext,
 ) {
@@ -223,7 +225,7 @@ public fun execute_redelegate_stake<T>(
     let req = ticket.ticket_request(redelegate_stake::permit<T>());
     let stake: &mut HeldStake<T> = vault.borrow_cap_mut(stake_id, req);
     let from_delegate_id = staking::held_stake_delegate(stake);
-    staking::redelegate_held(stake, from, to, ctx);
+    staking::redelegate_held(stake, from, to, total, ctx);
 
     event::emit(StakeRedelegated {
         ou_id,
@@ -268,13 +270,17 @@ public fun execute_unstake_to_treasury<T>(
 /// Execute AssignDelegateVoter: let `voter_ou` vote with this OU's bound
 /// `delegate`; name this OU to take the vote back. Only the OU the delegate
 /// was registered for can do this (`staking::ENotPrincipal`), so an OU that
-/// was handed the vote cannot pass it on or keep it.
+/// was handed the vote cannot pass it on or keep it. `total` is the
+/// delegate's scope's total, which records that a voter changed in this
+/// epoch.
 /// Needs VAULT_EXTRACT: like moving a cap out of the vault, it moves who acts
 /// with the OU's stake, so it keeps the 80% floor.
 public fun execute_assign_delegate_voter<T>(
     voter_ou: &OU,
     delegate: &mut Delegate<T>,
+    total: &mut TotalStake<T>,
     ticket: ExecutionTicket<AssignDelegateVoter>,
+    ctx: &TxContext,
 ) {
     let ou_id = ticket.ticket_ou_id();
     let payload = ticket.ticket_payload();
@@ -286,7 +292,7 @@ public fun execute_assign_delegate_voter<T>(
 
     let req = ticket.ticket_request(assign_delegate_voter::permit());
     req.assert_permitted(type_permissions::assign_delegate_voter());
-    staking::set_bound_voter(DelegationAuth {}, delegate, ou_id, voter_id);
+    staking::set_bound_voter(DelegationAuth {}, delegate, total, ou_id, voter_id, ctx);
 
     event::emit(DelegateVoterAssigned {
         ou_id,
@@ -338,6 +344,17 @@ public fun execute_cast_delegate_vote<P: store, T>(
         approve,
     });
     ticket.discharge(cast_delegate_vote::permit());
+}
+
+// === Views ===
+
+/// Whether `delegate` is an OU's: a bound delegate this module registered
+/// (`JoinAsDelegate`), whose principal and voter are OU IDs. Anyone can
+/// register a bound delegate under a witness of their own that names any OU,
+/// so a caller that grants something to an OU's delegate checks this first.
+public fun is_ou_delegate<T>(delegate: &Delegate<T>): bool {
+    delegate.is_bound() &&
+    delegate.bound_issuer() == type_name::with_defining_ids<DelegationAuth>()
 }
 
 // === Internal ===
