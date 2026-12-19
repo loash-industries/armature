@@ -90,7 +90,7 @@ public fun subou_control_scope(): vector<TypeName> {
 }
 
 /// JoinAsDelegate<T>, StakeToDelegate<T>: withdraw from the treasury and
-/// store the held stake (and, for JoinAsDelegate, the held cap) in the vault.
+/// store the held stake in the vault.
 public fun stake_from_treasury(): u64 {
     permissions::treasury_withdraw() | permissions::vault_store()
 }
