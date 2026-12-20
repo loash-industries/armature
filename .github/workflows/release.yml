@@ -6,7 +6,8 @@
 #   propose   dispatched by release-on-merge.yml when a merge to main changes a
 #             recorded package
 #   execute   dispatched by armature-app-api's releases page when the vote that
-#             passes the proposal lands
+#             passes the proposal lands there, and otherwise within 15
+#             minutes by release-execute-passed.yml
 #   records   the execute run opens the records PR and merges it once its
 #             checks pass
 #
@@ -35,6 +36,9 @@
 # digest is only a cross-check. The automatic triggers therefore dispatch this
 # workflow rather than call it.
 name: Release
+# An execute run is named for its proposal, so release-execute-passed.yml can
+# tell which passed proposals a run has already picked up.
+run-name: "${{ inputs.action == 'execute' && format('Release: execute {0} on {1}', inputs.proposal_id, inputs.env) || format('Release: {0} {1} on {2}', inputs.action, inputs.package, inputs.env) }}"
 
 on:
   workflow_dispatch:
@@ -122,6 +126,29 @@ jobs:
             echo "::error::execute needs proposal_id"; exit 1
           fi
 
+      # The records job opens and merges its PR with the release App. Check
+      # the App's key here, before signer-api proposes or upgrades anything:
+      # on 2026-12-20 release-live had no key, so armature_staking v2 was
+      # upgraded on live and then not recorded, and the release gate kept
+      # holding the packages that depend on it.
+      - name: Release App key (the records job needs it)
+        if: inputs.action == 'propose' || inputs.action == 'execute'
+        env:
+          APP_ID: ${{ vars.RELEASE_APP_ID }}
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$APP_ID" ] || [ -z "$KEY" ]; then
+            echo "::error::environment release-$MOVE_ENV needs the variable RELEASE_APP_ID and the secret RELEASE_APP_PRIVATE_KEY, or the records job can't record this release (docs/releases.md, Setup Each Environment Needs)"
+            exit 1
+          fi
+
+      - name: Release App token (the records job needs it)
+        if: inputs.action == 'propose' || inputs.action == 'execute'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       # execute releases whatever the proposal names, so its dispatch only has
       # to carry env and proposal_id. The proposal's metadata names the Move
       # package; the records key by directory.
@@ -202,21 +229,51 @@ jobs:
           grep '^digest=' "$GITHUB_OUTPUT" | tail -1
 
       # Every signer-api call mints a fresh token: each one is accepted once.
+      #
+      # propose and execute take a minute or more, longer than the proxy in
+      # front of signer-api waits (60 s). A POST asks signer-api to answer 202
+      # while it's still working (Prefer: respond-async) and sends the same
+      # request again until it has the result. signer-api keys each call by
+      # what it releases, so a repeat joins the call rather than making a
+      # second proposal or upgrade. A GET is also retried when the proxy or the
+      # connection fails. A failed POST isn't, since signer-api may still be
+      # working on it: check the chain before dispatching again.
       - name: signer-api helper
         run: |
           cat > "$RUNNER_TEMP/signer.sh" <<'SH'
           #!/usr/bin/env bash
           # usage: signer.sh METHOD PATH [JSON_BODY]
           set -euo pipefail
-          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
-          args=(-sS -X "$1" -H "Authorization: Bearer $token" -w '\n%{http_code}')
-          [ $# -ge 3 ] && args+=(-H 'content-type: application/json' --data "$3")
-          out=$(curl "${args[@]}" "$SIGNER_API_URL$2")
-          code=${out##*$'\n'}
-          body=${out%$'\n'*}
-          echo "$body"
-          if [ "$code" -ge 300 ]; then echo "::error::signer-api $1 $2 returned $code: $body" >&2; exit 1; fi
+          deadline=$(( $(date +%s) + ${SIGNER_WAIT_SECS:-1800} ))
+          while :; do
+            token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$OIDC_AUDIENCE" | jq -r .value)
+            args=(-sS --max-time 90 -X "$1" -H "Authorization: Bearer $token" -w '\n%{http_code}')
+            [ "$1" = POST ] && args+=(-H 'prefer: respond-async')
+            [ $# -ge 3 ] && args+=(-H 'content-type: application/json' --data "$3")
+            if out=$(curl "${args[@]}" "$SIGNER_API_URL$2"); then
+              code=${out##*$'\n'}
+              body=${out%$'\n'*}
+            else
+              code=000
+              body="no response"
+            fi
+            again=no
+            case "$1:$code" in
+              POST:202 | GET:000 | GET:502 | GET:503 | GET:504 | GET:52?) again=yes ;;
+            esac
+            if [ "$again" = yes ] && [ "$(date +%s)" -lt "$deadline" ]; then
+              echo "signer-api $1 $2: $code, asking again in 15 s" >&2
+              sleep 15
+              continue
+            fi
+            echo "$body"
+            if [ "$code" = 000 ] || [ "$code" = 202 ] || [ "$code" -ge 300 ]; then
+              echo "::error::signer-api $1 $2 returned $code: $body" >&2
+              exit 1
+            fi
+            exit 0
+          done
           SH
           chmod +x "$RUNNER_TEMP/signer.sh"
 
