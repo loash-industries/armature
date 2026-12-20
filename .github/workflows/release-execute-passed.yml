@@ -1,0 +1,49 @@
+# Dispatches release.yml's execute for a release proposal that has passed when
+# no run has picked it up (scripts/execute_passed_releases.py,
+# docs/releases.md). The releases page dispatches execute when the vote that
+# passes a proposal is cast there. This catches a vote cast anywhere else, and
+# envs whose release team no releases page lists: on 2026-12-20 the live
+# armature_staking upgrade passed and sat unexecuted for that reason.
+#
+# It dispatches each proposal once. A proposal whose execute run failed still
+# has a run naming it, and is left for a person, as is one past its expiry.
+name: Execute passed releases
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List what would be dispatched, without dispatching
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: release-execute-passed
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Dispatch execute for passed proposals
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PYTHONDONTWRITEBYTECODE: 1
+          # signer-api's release seat (a KMS key), which proposes every CI
+          # release. armature-app-api lists it as SIGNER_RELEASE_ADDRESSES.
+          RELEASE_SIGNER: '0x1c4b5649e5fdae9ff43a1122d20c9cee91f286ef42631d7b2e7659e4f7610d6c'
+          SIGNER_API_URL: https://signer-api.trinary.exchange
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: python3 scripts/execute_passed_releases.py
