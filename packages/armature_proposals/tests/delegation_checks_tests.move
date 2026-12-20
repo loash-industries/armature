@@ -337,9 +337,11 @@ fun redelegate_to_another_delegate_aborts() {
     let mut from = delegate(&sc, w, w.b, bound(w.a));
     let mut to = delegate(&sc, w, w.b, D2);
     let mut tot = total(&sc, w, w.b);
+    let staking_reg = sc.take_shared_by_id<StakingRegistry>(w.reg);
     delegation_ops::execute_redelegate_stake<SUI>(
         &a,
         &mut v,
+        &staking_reg,
         &mut from,
         &mut to,
         &mut tot,
@@ -360,9 +362,11 @@ fun redelegate_into_own_scope_aborts() {
     let mut from = delegate(&sc, w, w.b, bound(w.a));
     let mut to = delegate(&sc, w, w.a, D2);
     let mut tot = total(&sc, w, w.b);
+    let staking_reg = sc.take_shared_by_id<StakingRegistry>(w.reg);
     delegation_ops::execute_redelegate_stake<SUI>(
         &a,
         &mut v,
+        &staking_reg,
         &mut from,
         &mut to,
         &mut tot,
@@ -386,9 +390,11 @@ fun unstake_into_another_ous_treasury_aborts() {
     let mut v = vault(&sc, &a);
     let mut d = delegate(&sc, w, w.b, bound(w.a));
     let mut tot = total(&sc, w, w.b);
+    let staking_reg = sc.take_shared_by_id<StakingRegistry>(w.reg);
     delegation_ops::execute_unstake_to_treasury<SUI>(
         &mut t,
         &mut v,
+        &staking_reg,
         &mut d,
         &mut tot,
         ticket(w.a, unstake_to_treasury::new<SUI>(stake_id)),
@@ -508,5 +514,189 @@ fun cast_with_a_delegate_of_own_scope_aborts() {
         &clock,
         sc.ctx(),
     );
+    abort 0
+}
+
+// === A stake is the OU's that made it ===
+//
+// A `HeldStake` can be moved between vaults, or to an address, by proposal
+// types that know nothing about stakes. Wherever it lands, only the OU that
+// staked it can turn it back into coins.
+
+/// A stake of FUNDS bound to OU `principal`, made without a vote and put in
+/// `holder`'s vault: where a stake ends up after `ReleaseCap` and `AdoptCap`,
+/// `TransferCapToSubOU` or a migration's `TransferAssets`. Returns its ID.
+fun stake_in_vault(sc: &mut Scenario, w: World, principal: ID, holder: ID): ID {
+    sc.next_tx(ADMIN);
+    let mut d = delegate(sc, w, w.b, D1);
+    let mut tot = total(sc, w, w.b);
+    let stake = staking::stake_held(
+        delegation_ops::auth_for_testing(),
+        &mut d,
+        &mut tot,
+        principal,
+        coin::mint_for_testing<SUI>(FUNDS, sc.ctx()),
+        sc.ctx(),
+    );
+    let stake_id = object::id(&stake);
+    let ou = the_ou(sc, holder);
+    let mut v = vault(sc, &ou);
+    v.store_cap_for_testing(stake);
+    ts::return_shared(v);
+    ts::return_shared(ou);
+    ts::return_shared(d);
+    ts::return_shared(tot);
+    sc.next_tx(ADMIN);
+    stake_id
+}
+
+/// `holder` runs UnstakeToTreasury on `stake_id`, whose delegate is D1's.
+fun unstake(sc: &mut Scenario, w: World, holder: ID, stake_id: ID) {
+    sc.next_tx(ADMIN);
+    let ou = the_ou(sc, holder);
+    let mut t = treasury(sc, &ou);
+    let mut v = vault(sc, &ou);
+    let mut d = delegate(sc, w, w.b, D1);
+    let mut tot = total(sc, w, w.b);
+    let r = sc.take_shared_by_id<StakingRegistry>(w.reg);
+    delegation_ops::execute_unstake_to_treasury<SUI>(
+        &mut t,
+        &mut v,
+        &r,
+        &mut d,
+        &mut tot,
+        ticket(holder, unstake_to_treasury::new<SUI>(stake_id)),
+        sc.ctx(),
+    );
+    ts::return_shared(ou);
+    ts::return_shared(t);
+    ts::return_shared(v);
+    ts::return_shared(d);
+    ts::return_shared(tot);
+    ts::return_shared(r);
+    sc.next_tx(ADMIN);
+}
+
+fun treasury_balance(sc: &Scenario, ou_id: ID): u64 {
+    let ou = the_ou(sc, ou_id);
+    let t = treasury(sc, &ou);
+    let balance = t.balance<SUI>();
+    ts::return_shared(t);
+    ts::return_shared(ou);
+    balance
+}
+
+/// `ou_id`, a Board OU, spawns a Board successor. Returns the successor's ID.
+fun migrate(sc: &mut Scenario, ou_id: ID): ID {
+    sc.next_tx(ADMIN);
+    let mut ou = the_ou(sc, ou_id);
+    ou.enable_transfer_assets_for_testing();
+    lifecycle_ops::execute_spawn_ou(
+        &mut ou,
+        ticket(
+            ou_id,
+            spawn_ou::new(
+                governance::init_board(vector[ADMIN]),
+                string::utf8(b"Next"),
+                string::utf8(b""),
+                ADMIN,
+            ),
+        ),
+        sc.ctx(),
+    );
+    let successor = ou.status().successor_ou_id();
+    ts::return_shared(ou);
+    sc.next_tx(ADMIN);
+    successor
+}
+
+fun record_successor(sc: &mut Scenario, w: World, predecessor: ID) {
+    sc.next_tx(ADMIN);
+    let ou = the_ou(sc, predecessor);
+    let mut r = sc.take_shared_by_id<StakingRegistry>(w.reg);
+    delegation_ops::record_successor(&ou, &mut r);
+    ts::return_shared(ou);
+    ts::return_shared(r);
+    sc.next_tx(ADMIN);
+}
+
+#[test]
+/// The OU that staked unstakes into its own treasury.
+fun the_staking_ou_unstakes() {
+    let (mut sc, w) = world();
+    let stake_id = stake_in_vault(&mut sc, w, w.a, w.a);
+    unstake(&mut sc, w, w.a, stake_id);
+    assert!(treasury_balance(&sc, w.a) == 2 * FUNDS);
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+/// A's stake in C's vault: C can't unstake it into its own treasury. This is
+/// what stops a `ReleaseCap` of the stake, built by an old package version,
+/// from handing A's coins to whoever adopts it.
+fun another_ou_cannot_unstake_the_stake() {
+    let (mut sc, w) = world();
+    let stake_id = stake_in_vault(&mut sc, w, w.a, w.c);
+    unstake(&mut sc, w, w.c, stake_id);
+    abort 0
+}
+
+// === Migration ===
+
+#[test]
+/// A migrates to A2 and its stake moves to A2's vault. Once A's successor is
+/// on record, A2 unstakes it into its own treasury.
+fun successor_unstakes_its_predecessors_stake() {
+    let (mut sc, w) = world();
+    let a2 = migrate(&mut sc, w.a);
+    let stake_id = stake_in_vault(&mut sc, w, w.a, a2);
+    record_successor(&mut sc, w, w.a);
+    // Recording it again does nothing.
+    record_successor(&mut sc, w, w.a);
+    unstake(&mut sc, w, a2, stake_id);
+    assert!(treasury_balance(&sc, a2) == FUNDS);
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+/// Without the record, the successor is just another OU.
+fun successor_cannot_unstake_before_the_record() {
+    let (mut sc, w) = world();
+    let a2 = migrate(&mut sc, w.a);
+    let stake_id = stake_in_vault(&mut sc, w, w.a, a2);
+    unstake(&mut sc, w, a2, stake_id);
+    abort 0
+}
+
+#[test]
+/// A stake follows two migrations in one call.
+fun stake_follows_two_migrations() {
+    let (mut sc, w) = world();
+    let a2 = migrate(&mut sc, w.a);
+    let a3 = migrate(&mut sc, a2);
+    let stake_id = stake_in_vault(&mut sc, w, w.a, a3);
+    record_successor(&mut sc, w, w.a);
+    record_successor(&mut sc, w, a2);
+    unstake(&mut sc, w, a3, stake_id);
+    assert!(treasury_balance(&sc, a3) == FUNDS);
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+/// The record names A2. C, which also holds one of A's stakes, gains nothing.
+fun a_record_helps_only_the_successor() {
+    let (mut sc, w) = world();
+    migrate(&mut sc, w.a);
+    let stake_id = stake_in_vault(&mut sc, w, w.a, w.c);
+    record_successor(&mut sc, w, w.a);
+    unstake(&mut sc, w, w.c, stake_id);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = delegation_ops::ENotMigrating)]
+/// Only an OU that has named a successor has one.
+fun record_successor_of_an_active_ou_aborts() {
+    let (mut sc, w) = world();
+    record_successor(&mut sc, w, w.a);
     abort 0
 }

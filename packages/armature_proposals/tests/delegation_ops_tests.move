@@ -348,14 +348,17 @@ fun run_unstake(
     let mut vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
     let mut d = delegate(sc, reg, scope, owner);
     let mut tot = total(sc, reg, scope);
+    let staking_reg = sc.take_shared_by_id<StakingRegistry>(reg);
     delegation_ops::execute_unstake_to_treasury<SUI>(
         &mut treasury,
         &mut vault,
+        &staking_reg,
         &mut d,
         &mut tot,
         t,
         sc.ctx(),
     );
+    ts::return_shared(staking_reg);
     ts::return_shared(treasury);
     ts::return_shared(vault);
     ts::return_shared(d);
@@ -919,15 +922,18 @@ fun stake_to_delegate_redelegate_and_unstake() {
         let mut from = delegate(&sc, reg, b, D1);
         let mut to = delegate(&sc, reg, b, D2);
         let mut tot = total(&sc, reg, b);
+        let staking_reg = sc.take_shared_by_id<StakingRegistry>(reg);
         delegation_ops::execute_redelegate_stake<SUI>(
             &ou,
             &mut vault,
+            &staking_reg,
             &mut from,
             &mut to,
             &mut tot,
             t,
             sc.ctx(),
         );
+        ts::return_shared(staking_reg);
         // The scope's total is unchanged, and records that weight moved.
         assert!(staking::total_power(&tot) == D1_STAKE + A_FUNDS);
         assert!(staking::total_changed_in(&tot, sc.ctx().epoch()));
