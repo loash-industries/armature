@@ -446,8 +446,14 @@ jobs:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
+      # The latest main, not the run's commit: the records branch must not
+      # carry older .github/workflows than main's (the App has no workflows
+      # permission, so GitHub refuses the push), and records written on an
+      # older main conflict with any release recorded since. Matters most for
+      # a re-run, which would otherwise check out the run's original commit.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: main
           token: ${{ steps.app.outputs.token }}
           fetch-depth: 0
 
