@@ -29,6 +29,29 @@ class IndependentReleases(unittest.TestCase):
             (self.repo / rel).write_text((ROOT / rel).read_text())
         self.git("add", "-A")
         self.commit("test: working tree")
+        self.settle_records()
+
+    def settle_records(self):
+        """Start every scenario with nothing waiting to be released.
+
+        The fixtures are the real records. A branch that changes a package has
+        not released it yet, so on that branch the package's dependents would
+        start out blocked, and scenarios that expect a clean start would fail
+        for a reason that has nothing to do with the gate. Mark each recorded
+        package as released at the source this tree has.
+        """
+        for env in ("ptu", "live"):
+            path = self.repo / f"deployments/{env}.json"
+            data = json.loads(path.read_text())
+            for pkg, rec in data["packages"].items():
+                if "sourceHash" not in rec:
+                    continue
+                current = self.gate("source-hash", pkg).stdout.strip()
+                if rec["sourceHash"] != current:
+                    rec["sourceHash"] = current
+            path.write_text(json.dumps(data, indent=2) + "\n")
+        self.git("add", "-A")
+        self.commit("test: settle records")
 
     def tearDown(self):
         self.tmp.cleanup()

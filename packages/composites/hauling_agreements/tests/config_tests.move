@@ -189,6 +189,13 @@ module hauling_agreements::config_tests {
         agreement_id
     }
 
+    /// Sets `clock` to `ms` unless it already reads `ms`. Each `next_tx` moves
+    /// the framework's global test clock on by 1 ms, so setting the same time
+    /// again after a transaction would move it backwards and abort.
+    fun advance_to(clock: &mut Clock, ms: u64) {
+        if (clock.timestamp_ms() != ms) clock.set_for_testing(ms);
+    }
+
     /// HAULER accepts `agreement_id`, paid in `T`, at ACCEPT_AT_MS, locking
     /// `collateral`, and keeps the cargo.
     fun accept_in<T>(
@@ -197,7 +204,7 @@ module hauling_agreements::config_tests {
         scenario: &mut Scenario,
         clock: &mut Clock,
     ) {
-        clock.set_for_testing(ACCEPT_AT_MS);
+        advance_to(clock, ACCEPT_AT_MS);
         scenario.next_tx(HAULER);
         let collateral = coin<T>(collateral, scenario);
         let mut agreement = scenario.take_shared_by_id<HaulingAgreement<T>>(agreement_id);
@@ -214,7 +221,7 @@ module hauling_agreements::config_tests {
     /// OTHER delivers `agreement_id`, paid in `T`, just before the deadline. The
     /// delivering transaction is still current.
     fun deliver_in<T>(agreement_id: ID, scenario: &mut Scenario, clock: &mut Clock) {
-        clock.set_for_testing(DEADLINE_MS - 1);
+        advance_to(clock, DEADLINE_MS - 1);
         scenario.next_tx(OTHER);
         let delivered = vector[mint(dst(), ITEM, CARGO_QTY, scenario)];
         let agreement = scenario.take_shared_by_id<HaulingAgreement<T>>(agreement_id);

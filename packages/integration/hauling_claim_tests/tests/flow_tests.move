@@ -148,11 +148,18 @@ module hauling_claim_tests::flow_tests {
         hauling::new_binding_for_testing<TestLedger>(w.ledger, option::none())
     }
 
+    /// Sets `clock` to `ms` unless it already reads `ms`. Each `next_tx` moves
+    /// the framework's global test clock on by 1 ms, so setting the same time
+    /// again after a transaction would move it backwards and abort.
+    fun advance_to(clock: &mut Clock, ms: u64) {
+        if (clock.timestamp_ms() != ms) clock.set_for_testing(ms);
+    }
+
     /// `who` claims `p` at ACCEPT_AT_MS, acting as a member of `org_id` when given,
     /// directly as a listed player otherwise. Checks the claimed and accepted
     /// events, the cargo and that only `who` became the hauler.
     fun claim_as(w: &mut World, p: &Posted, who: address, org_id: Option<ID>) {
-        w.clock.set_for_testing(ACCEPT_AT_MS);
+        advance_to(&mut w.clock, ACCEPT_AT_MS);
         w.scenario.next_tx(who);
         let mut agreement = w.scenario.take_shared_by_id<HaulingAgreement<TOKEN>>(p.agreement_id);
         assert_eq!(agreement.accept_requirements(), vector[claim::requirement(p.gate)]);
@@ -200,7 +207,7 @@ module hauling_claim_tests::flow_tests {
 
     /// Anyone delivers the wanted balance just before the deadline.
     fun deliver(w: &mut World, p: &Posted, hauler: address) {
-        w.clock.set_for_testing(DEADLINE_MS - 1);
+        advance_to(&mut w.clock, DEADLINE_MS - 1);
         w.scenario.next_tx(OTHER);
         let agreement = w.scenario.take_shared_by_id<HaulingAgreement<TOKEN>>(p.agreement_id);
         let delivered = vector[mint(dst(), ITEM, QTY, &mut w.scenario)];

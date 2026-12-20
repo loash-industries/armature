@@ -15,11 +15,13 @@ use armature_proposals::release_cap::{Self, ReleaseCap};
 use armature_proposals::subou_ops;
 use armature_proposals::type_permissions;
 use armature_proposals::vault_ops;
+use armature_staking::staking::HeldStake;
 use std::string;
 use sui::clock;
 use sui::coin::{DenyCapV2, TreasuryCap};
 use sui::event;
 use sui::package::UpgradeCap;
+use sui::sui::SUI;
 use sui::test_scenario::{Self, Scenario};
 
 const CREATOR: address = @0xA;
@@ -540,6 +542,16 @@ fun release_cap_refuses_bypass_cap() {
         object::id_from_address(@0xBEEF),
         RECIPIENT,
     );
+}
+
+#[test, expected_failure(abort_code = release_cap::EReleasesHeldStake)]
+fun release_cap_refuses_held_stake() {
+    release_cap::new<HeldStake<GLYPH>>(object::id_from_address(@0xBEEF), RECIPIENT);
+}
+
+#[test, expected_failure(abort_code = release_cap::EReleasesHeldStake)]
+fun release_cap_refuses_held_stake_of_any_coin() {
+    release_cap::new<HeldStake<SUI>>(object::id_from_address(@0xBEEF), RECIPIENT);
 }
 
 #[test]
