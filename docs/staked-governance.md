@@ -85,16 +85,49 @@ Until the vault accepts a passed proposal's `ExecutionRequest` as proof of an `O
 
 An OU, Board or Staked, can stake its own treasury coins in another staked OU and vote with them. An OU never signs a transaction, so it cannot own a `Stake` or a `DelegateCap` (both `key` only, sent to the sender). `armature_staking` therefore has a held stake, which a capability vault can keep, and bound delegates, whose vote is not an object at all:
 
-- `HeldStake<T>` (`key + store`): `stake_held`, `add_stake_held`, `redelegate_held`, `unstake_held`. Same accounting as `Stake<T>` through the same `increase` / `decrease`, so `power_at` and `total_at` cannot tell them apart. `unstake_held` has the same checks and saturation as `unstake`. Holding one gives no vote: its weight goes to its delegate.
+- `HeldStake<T>` (`key + store`): `stake_held`, `add_stake_held`, `redelegate_held`, `unstake_held`. Each takes the issuer's witness `W` and a principal ID, and the stake records both: only that module acting for that principal can top it up, move it or unstake it (`EWrongIssuer`, `ENotPrincipal`). See "Who can use a held stake" below. Same accounting as `Stake<T>` through the same `increase` / `decrease`, so `power_at` and `total_at` cannot tell them apart. `unstake_held` has the same checks and saturation as `unstake`. Holding one gives no vote: its weight goes to its delegate.
 - Bound delegates: `register_bound_delegate<T, W>` and `register_bound_delegate_with_stake<T, W>` (one call, since a delegate shared in a transaction cannot be used again in it) take a witness `W` and a principal ID. The delegate records a `Binding` of `W`'s type name (the issuer), the principal, and a voter that starts as the principal. Its owner, its derivation key, is `bound_owner<W>(principal)`, a blake2b hash under a domain tag that no account address can equal, so an issuer has at most one delegate per principal per scope, and `delegate_address` finds it.
 - `lend_delegate_cap<T, W>(witness, delegate, voter)` / `return_delegate_cap`: a `DelegateCap` for a bound delegate, for one transaction, only for its issuer (`EWrongIssuer`) acting for its current voter (`ENotVoter`). It has `key` only and the `DelegateCapLoan` has no abilities, so neither can be kept, transferred or dropped, and `return_delegate_cap` destroys only the cap its loan lent (`ELoanMismatch`). The framework's staked entry points take it unchanged, so the framework needed no change.
-- `set_bound_voter<T, W>(witness, delegate, principal, voter)`: only the issuer acting for the principal (`ENotPrincipal`) changes the voter. A voter cannot pass the vote on or keep it.
+- `set_bound_voter<T, W>(witness, delegate, total, principal, voter)`: only the issuer acting for the principal (`ENotPrincipal`) changes the voter. A voter cannot pass the vote on or keep it.
+
+### What the scope's `TotalStake` records
+
+A scope's `TotalStake` history has an entry for every epoch in which a delegate of the scope may have changed weight or voter. A reader that grants something by `power_at`, such as a message thread open to an OU's voters, reads that one object to learn whether anyone may have dropped out since an epoch (`total_changed_in`, or the `history` field off chain).
+
+| Call | Entry for the current epoch |
+|---|---|
+| `stake`, `add_stake`, `unstake`, and their `_held` forms | Yes, with the new total |
+| `redelegate_held` | Yes, at an unchanged total |
+| `set_bound_voter` | Yes, at an unchanged total |
+| `redelegate` (account stakes) | **No** |
+
+`redelegate` was published without the `TotalStake` argument, and a compatible upgrade can't add one. The old function also stays callable at the package's original ID, since the package has no version gate, so a new function beside it would not close the gap. The next fresh publish of `armature_staking`, such as its first mainnet publish, has to give `redelegate` the argument, and it has to happen before the package is made immutable. Until then, a reader that needs to see every move bounds how long it trusts what it read.
+
+An entry at an unchanged total moves no weight: `total_at` and `power_at` read the same values with or without it. The history keeps one entry per epoch and is pruned as before.
 
 There is no cap for a bound delegate, so its vote cannot be transferred, sold, released or extracted from a vault. `armature_proposals::delegation_ops` binds an OU's delegate to its private witness `DelegationAuth` and the OU's ID, and acts only for the ticket's OU, so the vote moves only by that OU's own governance. Anyone can register a bound delegate under a witness of their own; a staker who wants an OU's delegate checks that `bound_issuer` is exactly `delegation_ops::DelegationAuth` (a type such as `Option<DelegationAuth>` is a different issuer).
 
-The proposal types are in `armature_proposals` (`JoinAsDelegate<T>`, `StakeToDelegate<T>`, `RedelegateStake<T>`, `UnstakeToTreasury<T>`, `CastDelegateVote`, `AssignDelegateVoter`; see [proposal-types.md](proposal-types.md#delegation)). Staked coins only ever sit in the OU's vault, and unstaking deposits them into its own treasury. An OU cannot stake, delegate or vote in its own scope (`EOwnScope`, `EOwnOU`). Loops through other OUs (A stakes in B while B controls A) are not detected.
+The proposal types are in `armature_proposals` (`JoinAsDelegate<T>`, `StakeToDelegate<T>`, `RedelegateStake<T>`, `UnstakeToTreasury<T>`, `CastDelegateVote`, `AssignDelegateVoter`; see [proposal-types.md](proposal-types.md#delegation)). Staked coins come back only through the staking OU's own `UnstakeToTreasury`, into its own treasury. An OU cannot stake, delegate or vote in its own scope (`EOwnScope`, `EOwnOU`). Loops through other OUs (A stakes in B while B controls A) are not detected.
 
-The added functions and types change no existing function, struct or check, and calls to the original package ID keep running the original code. A held stake moves with the OU's other caps on migration (`TransferAssets`).
+The added functions and types change no existing function, struct or check, and calls to the original package ID keep running the original code. A held stake moves with the OU's other caps on migration (`TransferAssets`), and the successor takes it over once its predecessor's successor is on record (below).
+
+### Who can use a held stake
+
+A `HeldStake` is an object with `store`, so proposal types that know nothing about stakes can move it: `TransferCapToSubOU`, `ReclaimCapFromSubOU`, `AdoptCap`, a migration's `TransferAssets`, and `ReleaseCap`. `ReleaseCap` refuses a `HeldStake` when the payload is built, but only in the package version that added the refusal. An older version of `armature_proposals` stays callable and can still build that payload (see [version-gating.md](version-gating.md)).
+
+So the rule that protects the coins is in `armature_staking`, where there is no older version of it to call:
+
+- A `HeldStake` records its issuer (the witness type of the module that made it) and its principal (the ID it was made for). `delegation_ops` makes every stake with `DelegationAuth` and the staking OU's ID.
+- `add_stake_held`, `redelegate_held` and `unstake_held` need the issuer's witness and the principal. No account can make a `DelegationAuth`, and `delegation_ops` passes only the ticket's OU.
+- A stake in any other vault, or at an address, does nothing. Its weight still counts for its delegate. Its coins come back when it is in the staking OU's vault again (`AdoptCap`) and that OU unstakes it.
+
+A localnet run against the upgraded packages confirms it: an old-version `ReleaseCap` still sends the stake to an address, and the address's `unstake_held` aborts with `EWrongIssuer`, with every token still in the stake.
+
+**Migration.** A migrating OU names its successor on chain (`OUStatus::Migrating`), and that never changes. `delegation_ops::record_successor(predecessor, registry)` copies it into the staking registry (`staking::set_successor`), once. Anyone can call it. After that, `RedelegateStake` and `UnstakeToTreasury` on the successor take over a stake its predecessor made (`staking::follow_successor`), through up to 8 migrations in one call.
+
+Call `record_successor` before the predecessor is destroyed. `ou::destroy` needs an empty vault, so the stakes have moved to the successor by then, and without the record they stay locked: the successor is just another OU, and the predecessor is gone. The transaction that executes `SpawnOU` is the place to call it.
+
+The OU's bound delegate does not follow a migration. The successor registers its own with `JoinAsDelegate` and moves each stake to it with `RedelegateStake`.
 
 ### Timing
 

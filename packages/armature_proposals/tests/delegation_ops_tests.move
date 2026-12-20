@@ -348,14 +348,17 @@ fun run_unstake(
     let mut vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
     let mut d = delegate(sc, reg, scope, owner);
     let mut tot = total(sc, reg, scope);
+    let staking_reg = sc.take_shared_by_id<StakingRegistry>(reg);
     delegation_ops::execute_unstake_to_treasury<SUI>(
         &mut treasury,
         &mut vault,
+        &staking_reg,
         &mut d,
         &mut tot,
         t,
         sc.ctx(),
     );
+    ts::return_shared(staking_reg);
     ts::return_shared(treasury);
     ts::return_shared(vault);
     ts::return_shared(d);
@@ -693,13 +696,17 @@ fun a_assign_voter(sc: &mut Scenario, reg: ID, a: ID, b: ID, voter: ID, clock: &
     let mut ou = sc.take_shared_by_id<OU>(a);
     let t = a_ticket<AssignDelegateVoter>(sc, reg, &mut ou, clock);
     let mut d = delegate(sc, reg, b, ou_owner(a));
+    let mut tot = total(sc, reg, b);
     if (voter == a) {
-        delegation_ops::execute_assign_delegate_voter<SUI>(&ou, &mut d, t);
+        delegation_ops::execute_assign_delegate_voter<SUI>(&ou, &mut d, &mut tot, t, sc.ctx());
     } else {
         let v = sc.take_shared_by_id<OU>(voter);
-        delegation_ops::execute_assign_delegate_voter<SUI>(&v, &mut d, t);
+        delegation_ops::execute_assign_delegate_voter<SUI>(&v, &mut d, &mut tot, t, sc.ctx());
         ts::return_shared(v);
     };
+    // The scope records that a voter changed in this epoch.
+    assert!(staking::total_changed_in(&tot, sc.ctx().epoch()));
+    ts::return_shared(tot);
     ts::return_shared(d);
     ts::return_shared(ou);
 }
@@ -801,7 +808,8 @@ fun committee_cannot_reassign_parents_vote() {
     let payload = assign_delegate_voter::new(ou_delegate_id(reg, b, a), officers);
     let t = board_ticket(&mut sc, &mut off, payload, &clock);
     let mut d = delegate(&sc, reg, b, ou_owner(a));
-    delegation_ops::execute_assign_delegate_voter<SUI>(&off, &mut d, t);
+    let mut tot = total(&sc, reg, b);
+    delegation_ops::execute_assign_delegate_voter<SUI>(&off, &mut d, &mut tot, t, sc.ctx());
     abort 0
 }
 
@@ -913,14 +921,23 @@ fun stake_to_delegate_redelegate_and_unstake() {
         let mut vault = sc.take_shared_by_id<CapabilityVault>(ou.capability_vault_id());
         let mut from = delegate(&sc, reg, b, D1);
         let mut to = delegate(&sc, reg, b, D2);
+        let mut tot = total(&sc, reg, b);
+        let staking_reg = sc.take_shared_by_id<StakingRegistry>(reg);
         delegation_ops::execute_redelegate_stake<SUI>(
             &ou,
             &mut vault,
+            &staking_reg,
             &mut from,
             &mut to,
+            &mut tot,
             t,
             sc.ctx(),
         );
+        ts::return_shared(staking_reg);
+        // The scope's total is unchanged, and records that weight moved.
+        assert!(staking::total_power(&tot) == D1_STAKE + A_FUNDS);
+        assert!(staking::total_changed_in(&tot, sc.ctx().epoch()));
+        ts::return_shared(tot);
         ts::return_shared(ou);
         ts::return_shared(vault);
         ts::return_shared(from);
@@ -935,6 +952,29 @@ fun stake_to_delegate_redelegate_and_unstake() {
     assert!(power_of(&mut sc, reg, b, D2) == 0);
     assert!(total_power(&mut sc, reg, b) == D1_STAKE);
 
+    clock.destroy_for_testing();
+    sc.end();
+}
+
+#[test]
+/// `is_ou_delegate` is true for the delegate JoinAsDelegate registers and
+/// false for an account's delegate.
+fun is_ou_delegate_tells_an_ous_delegate_from_an_accounts() {
+    let mut sc = ts::begin(MEMBER);
+    let clock = clock::create_for_testing(sc.ctx());
+    let (reg, b) = setup_b(&mut sc);
+    let a = setup_board_a(&mut sc, vector[MEMBER]);
+    board_join(&mut sc, reg, a, b, &clock);
+
+    sc.next_tx(MEMBER);
+    {
+        let ours = delegate(&sc, reg, b, ou_owner(a));
+        let account = delegate(&sc, reg, b, D1);
+        assert!(delegation_ops::is_ou_delegate(&ours));
+        assert!(!delegation_ops::is_ou_delegate(&account));
+        ts::return_shared(ours);
+        ts::return_shared(account);
+    };
     clock.destroy_for_testing();
     sc.end();
 }
