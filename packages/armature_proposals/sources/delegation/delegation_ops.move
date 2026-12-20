@@ -3,7 +3,21 @@
 ///
 /// Every position stays with the OU: each `HeldStake` lives in its capability
 /// vault, and unstaking deposits every token back into its own treasury. No
-/// handler sends a coin or a stake to an address.
+/// handler here sends a coin or a stake to an address.
+///
+/// A `HeldStake` is an object, so other proposal types can move it: to a
+/// SubOU's vault, to a migration successor, or to an address through a
+/// `ReleaseCap` built by a package version from before `ReleaseCap` refused
+/// it. Moving it gives nobody its tokens. The stake is bound in
+/// `armature_staking` to `DelegationAuth` and to the OU that staked it, so
+/// only that OU's own UnstakeToTreasury turns it back into coins, and only
+/// into that OU's treasury. A stake held anywhere else does nothing until it
+/// is back in that OU's vault.
+///
+/// The one hand-over is migration. A migrating OU names its successor on
+/// chain, and `record_successor` copies that into the staking registry, where
+/// it outlives the predecessor. A successor's handlers then take over the
+/// stakes its predecessor made.
 ///
 /// The OU's delegate is a bound delegate (`staking::register_bound_delegate*`)
 /// for witness `DelegationAuth` and the OU's ID. It has no cap object, so its
@@ -61,6 +75,12 @@ const ETargetOUMismatch: u64 = 6;
 const EOwnOU: u64 = 7;
 /// The voter `OU` passed is not the payload's.
 const EVoterOUMismatch: u64 = 8;
+/// `record_successor` for an OU that is not migrating: it has no successor.
+const ENotMigrating: u64 = 9;
+
+/// Most successors a stake follows in one call. An OU migrates rarely; a
+/// stake further behind than this is brought forward over several calls.
+const MAX_SUCCESSOR_HOPS: u64 = 8;
 
 // === Witness ===
 
@@ -187,7 +207,7 @@ public fun execute_stake_to_delegate<T>(
 
     let req = ticket.ticket_request(stake_to_delegate::permit<T>());
     let coin = treasury.withdraw<T, StakeToDelegate<T>>(amount, req, ctx);
-    let stake = staking::stake_held(delegate, total, coin, ctx);
+    let stake = staking::stake_held(DelegationAuth {}, delegate, total, ou_id, coin, ctx);
     let stake_id = object::id(&stake);
     vault.store_cap(stake, req);
 
@@ -204,11 +224,13 @@ public fun execute_stake_to_delegate<T>(
 
 /// Execute RedelegateStake: point the vault's held stake at the payload's
 /// delegate. `from` is the stake's current delegate and `total` its scope's
-/// total, which records that weight moved in this epoch.
+/// total, which records that weight moved in this epoch. The stake must be
+/// this OU's, or one a predecessor of this OU made (`staking::ENotPrincipal`).
 /// Needs VAULT_BORROW with `HeldStake<T>` in the borrow scope.
 public fun execute_redelegate_stake<T>(
     ou: &OU,
     vault: &mut CapabilityVault,
+    registry: &StakingRegistry,
     from: &mut Delegate<T>,
     to: &mut Delegate<T>,
     total: &mut TotalStake<T>,
@@ -225,7 +247,8 @@ public fun execute_redelegate_stake<T>(
     let req = ticket.ticket_request(redelegate_stake::permit<T>());
     let stake: &mut HeldStake<T> = vault.borrow_cap_mut(stake_id, req);
     let from_delegate_id = staking::held_stake_delegate(stake);
-    staking::redelegate_held(stake, from, to, total, ctx);
+    inherit(registry, stake, ou_id);
+    staking::redelegate_held(DelegationAuth {}, stake, from, to, total, ou_id, ctx);
 
     event::emit(StakeRedelegated {
         ou_id,
@@ -238,11 +261,14 @@ public fun execute_redelegate_stake<T>(
 
 /// Execute UnstakeToTreasury: take the held stake out of the vault, unstake
 /// it, and deposit every token into this OU's treasury. `delegate` is the
-/// stake's delegate and `total` its scope's total.
+/// stake's delegate and `total` its scope's total. The stake must be this
+/// OU's, or one a predecessor of this OU made (`staking::ENotPrincipal`): a
+/// stake another OU made stays locked, whoever's vault holds it.
 /// Needs VAULT_EXTRACT.
 public fun execute_unstake_to_treasury<T>(
     treasury: &mut TreasuryVault,
     vault: &mut CapabilityVault,
+    registry: &StakingRegistry,
     delegate: &mut Delegate<T>,
     total: &mut TotalStake<T>,
     ticket: ExecutionTicket<UnstakeToTreasury<T>>,
@@ -253,8 +279,9 @@ public fun execute_unstake_to_treasury<T>(
     let stake_id = ticket.ticket_payload().stake_id();
 
     let req = ticket.ticket_request(unstake_to_treasury::permit<T>());
-    let stake: HeldStake<T> = vault.extract_cap(stake_id, req);
-    let coin = staking::unstake_held(stake, delegate, total, ctx);
+    let mut stake: HeldStake<T> = vault.extract_cap(stake_id, req);
+    inherit(registry, &mut stake, ou_id);
+    let coin = staking::unstake_held(DelegationAuth {}, stake, delegate, total, ou_id, ctx);
     let amount = coin.value();
     treasury.deposit(coin, ctx);
 
@@ -346,6 +373,27 @@ public fun execute_cast_delegate_vote<P: store, T>(
     ticket.discharge(cast_delegate_vote::permit());
 }
 
+// === Migration ===
+
+/// Record a migrating OU's successor in the staking registry, so the
+/// successor can use the stakes its predecessor made. Anyone may call it:
+/// the OU itself says who its successor is, and that never changes. Calling
+/// it again does nothing.
+///
+/// Call it before the predecessor is destroyed. `ou::destroy` needs
+/// an empty vault, so the stakes move to the successor first, and without
+/// this record they would stay locked there.
+public fun record_successor(predecessor: &OU, registry: &mut StakingRegistry) {
+    let status = predecessor.status();
+    assert!(status.is_migrating(), ENotMigrating);
+    staking::set_successor(
+        DelegationAuth {},
+        registry,
+        predecessor.id(),
+        status.successor_ou_id(),
+    );
+}
+
 // === Views ===
 
 /// Whether `delegate` is an OU's: a bound delegate this module registered
@@ -366,6 +414,20 @@ fun assert_own_objects(ou: &OU, ou_id: ID, treasury_ou: ID, vault_ou: ID) {
     assert!(treasury_ou == ou_id && vault_ou == ou_id, EVaultOUMismatch);
 }
 
+/// Bring a stake a predecessor of `ou_id` made forward to `ou_id`, one
+/// recorded successor at a time. A stake that is already this OU's, or whose
+/// line of successors does not reach this OU, is left for the staking call
+/// to accept or refuse.
+fun inherit<T>(registry: &StakingRegistry, stake: &mut HeldStake<T>, ou_id: ID) {
+    let mut hops = 0;
+    while (hops < MAX_SUCCESSOR_HOPS && staking::held_stake_principal(stake) != ou_id) {
+        let principal = staking::held_stake_principal(stake);
+        if (staking::successor_of<DelegationAuth>(registry, principal).is_none()) return;
+        staking::follow_successor(DelegationAuth {}, registry, stake);
+        hops = hops + 1;
+    }
+}
+
 /// Abort with EOwnScope if `scope` is the acting OU's own: its staking scope
 /// if it is staked, or its ID, which is the scope a staked OU takes.
 fun assert_not_own_scope(ou: &OU, scope: ID) {
@@ -373,3 +435,9 @@ fun assert_not_own_scope(ou: &OU, scope: ID) {
     let gov = ou.governance();
     assert!(!gov.is_staked() || gov.staked_scope() != scope, EOwnScope);
 }
+
+// === Test helpers ===
+
+#[test_only]
+/// The witness, so a test can make a stake bound to an OU without a vote.
+public fun auth_for_testing(): DelegationAuth { DelegationAuth {} }

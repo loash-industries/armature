@@ -185,7 +185,14 @@ fun register_bound_delegate_then_stake_held() {
         assert!(object::id(&d) == delegate_id);
         let mut total = total_of(&sc, scope_a());
         assert!(staking::delegate_power(&d) == 0);
-        let stake = staking::stake_held(&mut d, &mut total, mint(40, sc.ctx()), sc.ctx());
+        let stake = staking::stake_held(
+            AUTH {},
+            &mut d,
+            &mut total,
+            ou_a(),
+            mint(40, sc.ctx()),
+            sc.ctx(),
+        );
         assert!(staking::delegate_power(&d) == 40);
         assert!(staking::total_power(&total) == 40);
         transfer::public_transfer(stake, VAULT);
@@ -274,7 +281,14 @@ fun held_stake_counts_like_account_stake() {
         let mut db = delegate_of(&sc, scope_a(), BOB);
         let mut total = total_of(&sc, scope_a());
         staking::stake(&mut da, &mut total, mint(100, sc.ctx()), sc.ctx());
-        let held = staking::stake_held(&mut db, &mut total, mint(100, sc.ctx()), sc.ctx());
+        let held = staking::stake_held(
+            AUTH {},
+            &mut db,
+            &mut total,
+            ou_a(),
+            mint(100, sc.ctx()),
+            sc.ctx(),
+        );
         transfer::public_transfer(held, VAULT);
         // Same epoch: neither counts yet.
         assert!(staking::power_at(&da, sc.ctx().epoch(), sc.ctx()) == 0);
@@ -310,7 +324,15 @@ fun add_stake_held_tops_up() {
         let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
         let mut d = bound(&sc, ou_a());
         let mut total = total_of(&sc, scope_a());
-        staking::add_stake_held(&mut stake, &mut d, &mut total, mint(50, sc.ctx()), sc.ctx());
+        staking::add_stake_held(
+            AUTH {},
+            &mut stake,
+            &mut d,
+            &mut total,
+            ou_a(),
+            mint(50, sc.ctx()),
+            sc.ctx(),
+        );
         assert!(staking::held_stake_amount(&stake) == 150);
         assert!(staking::delegate_power(&d) == 150);
         assert!(staking::total_power(&total) == 150);
@@ -331,7 +353,15 @@ fun redelegate_held_moves_weight_and_keeps_total() {
         let mut from = bound(&sc, ou_a());
         let mut to = delegate_of(&sc, scope_a(), BOB);
         let mut total = total_of(&sc, scope_a());
-        staking::redelegate_held(&mut stake, &mut from, &mut to, &mut total, sc.ctx());
+        staking::redelegate_held(
+            AUTH {},
+            &mut stake,
+            &mut from,
+            &mut to,
+            &mut total,
+            ou_a(),
+            sc.ctx(),
+        );
         assert!(staking::held_stake_delegate(&stake) == object::id(&to));
         assert!(staking::delegate_power(&from) == 0);
         assert!(staking::delegate_power(&to) == 300);
@@ -357,8 +387,16 @@ fun unstake_held_returns_exact_tokens() {
         let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
         let mut d = bound(&sc, ou_a());
         let mut total = total_of(&sc, scope_a());
-        staking::add_stake_held(&mut stake, &mut d, &mut total, mint(55, sc.ctx()), sc.ctx());
-        let coin = staking::unstake_held(stake, &mut d, &mut total, sc.ctx());
+        staking::add_stake_held(
+            AUTH {},
+            &mut stake,
+            &mut d,
+            &mut total,
+            ou_a(),
+            mint(55, sc.ctx()),
+            sc.ctx(),
+        );
+        let coin = staking::unstake_held(AUTH {}, stake, &mut d, &mut total, ou_a(), sc.ctx());
         assert!(coin.value() == 755);
         assert!(staking::delegate_power(&d) == 0);
         assert!(staking::total_power(&total) == 0);
@@ -390,7 +428,7 @@ fun unstake_held_leaves_account_stakes() {
         let mut d = bound(&sc, ou_a());
         let mut total = total_of(&sc, scope_a());
         assert!(staking::total_power(&total) == 100);
-        let coin = staking::unstake_held(stake, &mut d, &mut total, sc.ctx());
+        let coin = staking::unstake_held(AUTH {}, stake, &mut d, &mut total, ou_a(), sc.ctx());
         assert!(coin.value() == 10);
         assert!(staking::total_power(&total) == 90);
         transfer::public_transfer(coin, VAULT);
@@ -414,7 +452,7 @@ fun unstake_held_wrong_delegate_aborts() {
     let stake = sc.take_from_sender<HeldStake<TOKEN>>();
     let mut other = delegate_of(&sc, scope_a(), BOB);
     let mut total = total_of(&sc, scope_a());
-    let coin = staking::unstake_held(stake, &mut other, &mut total, sc.ctx());
+    let coin = staking::unstake_held(AUTH {}, stake, &mut other, &mut total, ou_a(), sc.ctx());
     transfer::public_transfer(coin, VAULT);
     abort 0
 }
@@ -425,7 +463,14 @@ fun stake_held_wrong_scope_total_aborts() {
     sc.next_tx(ALICE);
     let mut d = delegate_of(&sc, scope_a(), ALICE);
     let mut total_b = total_of(&sc, scope_b());
-    let stake = staking::stake_held(&mut d, &mut total_b, mint(1, sc.ctx()), sc.ctx());
+    let stake = staking::stake_held(
+        AUTH {},
+        &mut d,
+        &mut total_b,
+        ou_a(),
+        mint(1, sc.ctx()),
+        sc.ctx(),
+    );
     transfer::public_transfer(stake, VAULT);
     abort 0
 }
@@ -613,7 +658,15 @@ fun redelegate_held_marks_the_epoch_on_the_total() {
         assert!(staking::total_changed_in(&total, 0));
         assert!(!staking::total_changed_in(&total, 1));
         assert!(!staking::total_changed_in(&total, 2));
-        staking::redelegate_held(&mut stake, &mut from, &mut to, &mut total, sc.ctx());
+        staking::redelegate_held(
+            AUTH {},
+            &mut stake,
+            &mut from,
+            &mut to,
+            &mut total,
+            ou_a(),
+            sc.ctx(),
+        );
         assert!(staking::total_changed_in(&total, 2));
         assert!(!staking::total_changed_in(&total, 1));
         // The mark moves no weight: live and snapshot totals read as before.
@@ -705,7 +758,7 @@ fun redelegate_held_with_another_scopes_total_aborts() {
     let mut from = bound(&sc, ou_a());
     let mut to = delegate_of(&sc, scope_a(), BOB);
     let mut total = total_of(&sc, scope_b());
-    staking::redelegate_held(&mut stake, &mut from, &mut to, &mut total, sc.ctx());
+    staking::redelegate_held(AUTH {}, &mut stake, &mut from, &mut to, &mut total, ou_a(), sc.ctx());
     abort 0
 }
 
@@ -717,5 +770,222 @@ fun set_voter_with_another_scopes_total_aborts() {
     let mut d = bound(&sc, ou_a());
     let mut total = total_of(&sc, scope_b());
     staking::set_bound_voter(AUTH {}, &mut d, &mut total, ou_a(), ou_b(), sc.ctx());
+    abort 0
+}
+
+// === A held stake is bound to its issuer and principal ===
+//
+// The object has `store`, so it can end up anywhere: another vault, or an
+// address. Whoever holds it, only its issuer acting for its principal can
+// top it up, move it or unstake it.
+
+/// AUTH's stake of 300 for `ou_a`, to its own bound delegate, taken from
+/// VAULT with that delegate and the scope's total.
+fun held(sc: &mut Scenario): (HeldStake<TOKEN>, Delegate<TOKEN>, TotalStake<TOKEN>) {
+    join(sc, ou_a(), 300);
+    sc.next_tx(VAULT);
+    let stake = sc.take_from_sender<HeldStake<TOKEN>>();
+    let total = total_of(sc, scope_a());
+    (stake, bound(sc, ou_a()), total)
+}
+
+#[test]
+fun held_stake_records_its_issuer_and_principal() {
+    let mut sc = setup();
+    let (stake, d, total) = held(&mut sc);
+    assert!(staking::held_stake_issuer(&stake) == type_name::with_defining_ids<AUTH>());
+    assert!(staking::held_stake_principal(&stake) == ou_a());
+    sc.return_to_sender(stake);
+    ts::return_shared(d);
+    ts::return_shared(total);
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = staking::EWrongIssuer)]
+/// Another module, even one naming the right principal, can't unstake it.
+fun other_issuer_cannot_unstake_held() {
+    let mut sc = setup();
+    let (stake, mut d, mut total) = held(&mut sc);
+    let coin = staking::unstake_held(OTHER_AUTH {}, stake, &mut d, &mut total, ou_a(), sc.ctx());
+    coin.burn_for_testing();
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+/// The issuer can't unstake it for another principal: a stake that reached
+/// another OU's vault stays locked there.
+fun other_principal_cannot_unstake_held() {
+    let mut sc = setup();
+    let (stake, mut d, mut total) = held(&mut sc);
+    let coin = staking::unstake_held(AUTH {}, stake, &mut d, &mut total, ou_b(), sc.ctx());
+    coin.burn_for_testing();
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+fun other_principal_cannot_redelegate_held() {
+    let mut sc = setup();
+    let (mut stake, mut from, mut total) = held(&mut sc);
+    let mut to = delegate_of(&sc, scope_a(), BOB);
+    staking::redelegate_held(
+        AUTH {},
+        &mut stake,
+        &mut from,
+        &mut to,
+        &mut total,
+        ou_b(),
+        sc.ctx(),
+    );
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::EWrongIssuer)]
+fun other_issuer_cannot_redelegate_held() {
+    let mut sc = setup();
+    let (mut stake, mut from, mut total) = held(&mut sc);
+    let mut to = delegate_of(&sc, scope_a(), BOB);
+    staking::redelegate_held(
+        OTHER_AUTH {},
+        &mut stake,
+        &mut from,
+        &mut to,
+        &mut total,
+        ou_a(),
+        sc.ctx(),
+    );
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+fun other_principal_cannot_add_to_held() {
+    let mut sc = setup();
+    let (mut stake, mut d, mut total) = held(&mut sc);
+    staking::add_stake_held(
+        AUTH {},
+        &mut stake,
+        &mut d,
+        &mut total,
+        ou_b(),
+        mint(1, sc.ctx()),
+        sc.ctx(),
+    );
+    abort 0
+}
+
+// === Successors ===
+
+fun set_successor(sc: &mut Scenario, principal: ID, successor: ID) {
+    sc.next_tx(ALICE);
+    let mut reg = sc.take_shared<StakingRegistry>();
+    staking::set_successor(AUTH {}, &mut reg, principal, successor);
+    ts::return_shared(reg);
+}
+
+#[test]
+/// Once the issuer records a successor, the stake follows it: the successor
+/// unstakes, and gets exactly the tokens.
+fun stake_follows_a_recorded_successor() {
+    let mut sc = setup();
+    let (mut stake, mut d, mut total) = held(&mut sc);
+    sc.return_to_sender(stake);
+    ts::return_shared(d);
+    ts::return_shared(total);
+    set_successor(&mut sc, ou_a(), ou_b());
+    // Recording it again changes nothing.
+    set_successor(&mut sc, ou_a(), ou_b());
+
+    sc.next_tx(VAULT);
+    stake = sc.take_from_sender<HeldStake<TOKEN>>();
+    total = total_of(&sc, scope_a());
+    d = bound(&sc, ou_a());
+    let reg = sc.take_shared<StakingRegistry>();
+    assert!(staking::successor_of<AUTH>(&reg, ou_a()) == option::some(ou_b()));
+    assert!(staking::successor_of<AUTH>(&reg, ou_b()).is_none());
+    // Another issuer's records are its own.
+    assert!(staking::successor_of<OTHER_AUTH>(&reg, ou_a()).is_none());
+    staking::follow_successor(AUTH {}, &reg, &mut stake);
+    assert!(staking::held_stake_principal(&stake) == ou_b());
+    let coin = staking::unstake_held(AUTH {}, stake, &mut d, &mut total, ou_b(), sc.ctx());
+    assert!(coin.value() == 300);
+    coin.burn_for_testing();
+    ts::return_shared(reg);
+    ts::return_shared(d);
+    ts::return_shared(total);
+    sc.end();
+}
+
+#[test, expected_failure(abort_code = staking::ENotPrincipal)]
+/// After the stake has followed, the old principal can't use it.
+fun predecessor_cannot_unstake_after_the_stake_followed() {
+    let mut sc = setup();
+    let (stake, d, total) = held(&mut sc);
+    sc.return_to_sender(stake);
+    ts::return_shared(d);
+    ts::return_shared(total);
+    set_successor(&mut sc, ou_a(), ou_b());
+    sc.next_tx(VAULT);
+    let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
+    let mut total = total_of(&sc, scope_a());
+    let mut d = bound(&sc, ou_a());
+    let reg = sc.take_shared<StakingRegistry>();
+    staking::follow_successor(AUTH {}, &reg, &mut stake);
+    let coin = staking::unstake_held(AUTH {}, stake, &mut d, &mut total, ou_a(), sc.ctx());
+    coin.burn_for_testing();
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENoSuccessor)]
+fun follow_without_a_successor_aborts() {
+    let mut sc = setup();
+    let (mut stake, d, total) = held(&mut sc);
+    ts::return_shared(d);
+    ts::return_shared(total);
+    let reg = sc.take_shared<StakingRegistry>();
+    staking::follow_successor(AUTH {}, &reg, &mut stake);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ENoSuccessor)]
+/// A successor another issuer recorded for the same principal doesn't count.
+fun another_issuers_successor_does_not_count() {
+    let mut sc = setup();
+    let (stake, d, total) = held(&mut sc);
+    sc.return_to_sender(stake);
+    ts::return_shared(d);
+    ts::return_shared(total);
+    sc.next_tx(ALICE);
+    {
+        let mut reg = sc.take_shared<StakingRegistry>();
+        staking::set_successor(OTHER_AUTH {}, &mut reg, ou_a(), ou_b());
+        ts::return_shared(reg);
+    };
+    sc.next_tx(VAULT);
+    let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
+    let reg = sc.take_shared<StakingRegistry>();
+    staking::follow_successor(AUTH {}, &reg, &mut stake);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::EWrongIssuer)]
+fun other_issuer_cannot_move_the_stake_to_a_successor() {
+    let mut sc = setup();
+    let (stake, d, total) = held(&mut sc);
+    sc.return_to_sender(stake);
+    ts::return_shared(d);
+    ts::return_shared(total);
+    set_successor(&mut sc, ou_a(), ou_b());
+    sc.next_tx(VAULT);
+    let mut stake = sc.take_from_sender<HeldStake<TOKEN>>();
+    let reg = sc.take_shared<StakingRegistry>();
+    staking::follow_successor(OTHER_AUTH {}, &reg, &mut stake);
+    abort 0
+}
+
+#[test, expected_failure(abort_code = staking::ESuccessorSet)]
+/// A principal has one successor, for good.
+fun a_second_successor_aborts() {
+    let mut sc = setup();
+    set_successor(&mut sc, ou_a(), ou_b());
+    set_successor(&mut sc, ou_a(), scope_b());
     abort 0
 }

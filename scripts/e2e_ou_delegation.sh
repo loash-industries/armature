@@ -385,7 +385,7 @@ ptb "A unstakes" \
   --move-call "$FW::board_voting::submit_vote_execute" "<$P2::unstake_to_treasury::UnstakeToTreasury<$SUI>>" \
   "@$A" none p "@$FREEZE_A" @0x6 --assign t \
   --move-call "$P2::delegation_ops::execute_unstake_to_treasury" "<$SUI>" \
-  "@$TREASURY_A" "@$VAULT_A" "@$A_DELEGATE" "@$TOTAL_B" t
+  "@$TREASURY_A" "@$VAULT_A" "@$REG" "@$A_DELEGATE" "@$TOTAL_B" t
 expect "unstaked amount" "$(event '::delegation_ops::StakeReturnedToTreasury' amount)" "$FUNDS"
 expect "A treasury after unstake (same as before)" "$(treasury_sui "$TREASURY_A")" "$A_BEFORE"
 expect "A's delegate weight in B" "$(delegate_power "$A_DELEGATE")" 0
@@ -530,7 +530,7 @@ ptb "A2 votes, executes UnstakeToTreasury" \
   --move-call "$FW::staked_voting::ticket_from_vote" "<$P2::unstake_to_treasury::UnstakeToTreasury<$SUI>,$SUI>" \
   "@$A2" "@$A2_PROP" "@$AD" "@$AD_CAP" "@$FREEZE_A2" @0x6 --assign t \
   --move-call "$P2::delegation_ops::execute_unstake_to_treasury" "<$SUI>" \
-  "@$TREASURY_A2" "@$VAULT_A2" "@$A2_DELEGATE" "@$TOTAL_B" t
+  "@$TREASURY_A2" "@$VAULT_A2" "@$REG" "@$A2_DELEGATE" "@$TOTAL_B" t
 expect "A2 treasury after unstake (same as before)" "$(treasury_sui "$TREASURY_A2")" "$A2_BEFORE"
 expect "A2's delegate weight in B" "$(delegate_power "$A2_DELEGATE")" 0
 expect "B total stake" "$(total_power "$TOTAL_B")" "$D1_STAKE"

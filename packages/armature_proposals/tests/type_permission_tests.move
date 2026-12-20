@@ -1161,15 +1161,18 @@ macro fun redelegate_stake($bits: u64, $scope: vector<TypeName>) {
             let mut from = dl_delegate(sc, f, a_delegate_addr(f));
             let mut to = dl_delegate(sc, f, b_delegate_addr(f));
             let mut total = dl_total(sc, f);
+            let staking_reg = sc.take_shared_by_id<StakingRegistry>(f.reg);
             delegation_ops::execute_redelegate_stake<SUI>(
                 ou,
                 vault,
+                &staking_reg,
                 &mut from,
                 &mut to,
                 &mut total,
                 ticket,
                 sc.ctx(),
             );
+            test_scenario::return_shared(staking_reg);
             test_scenario::return_shared(total);
             assert!(staking::delegate_power(&from) == 0);
             assert!(staking::delegate_power(&to) == 100 + A_FUNDS);
@@ -1212,14 +1215,17 @@ macro fun unstake_to_treasury($bits: u64) {
         |sc, _ou, treasury, vault, ticket, _clock| {
             let mut d = dl_delegate(sc, f, a_delegate_addr(f));
             let mut tot = dl_total(sc, f);
+            let staking_reg = sc.take_shared_by_id<StakingRegistry>(f.reg);
             delegation_ops::execute_unstake_to_treasury<SUI>(
                 treasury,
                 vault,
+                &staking_reg,
                 &mut d,
                 &mut tot,
                 ticket,
                 sc.ctx(),
             );
+            test_scenario::return_shared(staking_reg);
             assert!(treasury.balance<SUI>() == A_FUNDS);
             test_scenario::return_shared(d);
             test_scenario::return_shared(tot);
