@@ -6,22 +6,34 @@
   "packages": {
     "armature_staking": {
       "originalId": "0xdaadaa80a26f772cb0fb9d8ed8ecc1562b70f3382840e8909bb065acba7c8ed7",
-      "publishedAt": "0xdaadaa80a26f772cb0fb9d8ed8ecc1562b70f3382840e8909bb065acba7c8ed7",
+      "publishedAt": "0xc3ff3cb948c77708ad260a950ab185944a9187f9868e5bf2e82eaaaa45f887c3",
       "upgradeCap": "0x25a642adb27f34028fc2d194949a504c1899a22f42e0412bd74bb346657bb0c0",
-      "version": 1,
+      "version": 2,
       "toolchain": "1.86.0",
-      "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
-      "digest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
-      "txDigest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
-      "sourceHash": "552e70a599b5d4b4e8c089d13c8ff6a2e2969df8cecc9f735a32dc0c5a151f4f",
+      "sourceCommit": "1398dd426d160d2b3d5fb3357be636fa63dcb12a",
+      "digest": "4qAEcD1z2f9BCZWC3VAV2fJYN19ZTujEHQanMNNuvdud",
+      "txDigest": "4qAEcD1z2f9BCZWC3VAV2fJYN19ZTujEHQanMNNuvdud",
+      "sourceHash": "9437716f46d5b8864c7367c48894624f17965bef863281baabebc39a9c6ed2af",
       "sourceVerified": "git",
       "custody": {
         "ou": "0xf8e7f8bf0f2452ad0f0c135c7a32497db6f4678165772b43d6a2ad9e1d0464fc",
         "vault": "0x5e74d097f05618bafe05e86439fec27cdbd69661c3c673c15a7be118e9701f28"
       },
       "linked": {},
-      "releasedAt": "2026-12-15T12:49:13Z",
-      "history": []
+      "releasedAt": "2026-12-20T20:29:18Z",
+      "upgradeDigest": "dec5ec80a03ce25888b18c5b1b809fc905563858189ba3236f69a490ee61f995",
+      "proposalId": "0x671c98c111afb28f6456bd6dfb5b6d5e529e35fcf576ad1f5b4427c8648f573d",
+      "history": [
+        {
+          "version": 1,
+          "publishedAt": "0xdaadaa80a26f772cb0fb9d8ed8ecc1562b70f3382840e8909bb065acba7c8ed7",
+          "digest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
+          "txDigest": "DirjVVtB8b8dHRZTixHZBXHm2PAT2XWErDVVBGS8KjzV",
+          "sourceCommit": "0bf54c3647730f91435f47008c501f6a1fe64490",
+          "sourceHash": "552e70a599b5d4b4e8c089d13c8ff6a2e2969df8cecc9f735a32dc0c5a151f4f",
+          "linked": {}
+        }
+      ]
     },
     "armature_framework": {
       "originalId": "0x32b1f98d0083a082e6b75a62471960c07f54efc6f37bf620278d06b2fd8e9a32",
